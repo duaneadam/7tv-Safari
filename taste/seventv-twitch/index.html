@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Stream Emote Overlay</title>
+<style>
+  :root {
+    --canvas: #141414;
+    --canvas-ink: #8a8a8a;
+    --canvas-ink-strong: #ededed;
+    --canvas-panel: rgba(28, 28, 28, 0.92);
+    --canvas-line: rgba(255, 255, 255, 0.1);
+  }
+  :root {
+    --taste-ground: #171717;
+    --taste-surface: #131313;
+    --taste-deep: #111111;
+    --taste-ink: #f0f0f0;
+    --taste-ink-soft: #f0f0f078;
+    --taste-line: #ffffff1a;
+    --taste-highlight: #8080803b;
+    --taste-accent: #29b6f6;
+    --taste-global: #46dc64;
+    --taste-zw: #dcaa32;
+    --taste-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    --taste-mono: ui-monospace, "SF Mono", Roboto, monospace;
+    --taste-radius: 4px;
+    --taste-ease: ease-in-out;
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · Stream Emote Overlay
+Source:   Upstream emote overlay SCSS and Vue templates (measured directly from source code) · captured 2026-12-17
+Feels:    compact, translucent, keyboard-friendly dark overlay with sharp 1px hairlines and calm neutral tints
+Rules:    - Dark panel #171717 with sticky headers #131313, hairlines #ffffff1a, text #f0f0f0 and soft #f0f0f078
+          - Light mode mirrors with #f7f7f7 panel, #e7e7e7 header, #0000001a hairline, text #161616 and #161616b3
+          - Picker width 325px, body height 40vh, right jump-rail 36px, tile height 40px with 4px radius and 2.5px margin
+          - Provider tabs expand from 40% to 100% width over 120ms ease-in-out; search focus shifts shade over 140ms
+          - Accent #29b6f6 marks active toggle state only; #46dc64 tags global scope; #dcaa32 borders zero-width emotes
+Swaps:    Roboto / Inter → macOS system sans (-apple-system, BlinkMacSystemFont) to match Safari native rendering
+Avoid:    heavy drop shadows, rounded pill cards above 6px, bright gradients, modal walls or onboarding banners
+-->
+
+<template id="palette" data-name="Palette · dark and light overlay tokens" data-w="680">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 12px/17px var(--taste-sans); }
+    .wrap { padding: 24px; display: grid; gap: 18px; }
+    .mode-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--taste-ink-soft); margin-bottom: 6px; }
+    .strip { display: flex; height: 74px; border-radius: 6px; overflow: hidden; outline: 1px solid var(--taste-line); }
+    .strip.light { outline: 1px solid #0000001a; }
+    .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .keys i { display: block; width: 14px; height: 14px; border-radius: 3px; margin-bottom: 5px; outline: 1px solid var(--taste-line); }
+    .hex { font-family: var(--taste-mono); font-size: 11px; }
+    .role { color: var(--taste-ink-soft); font-size: 11px; }
+  </style>
+  <div class="wrap">
+    <div>
+      <div class="mode-label">Dark theme (default)</div>
+      <div class="strip">
+        <div style="flex:48;background:#171717"></div>
+        <div style="flex:22;background:#131313"></div>
+        <div style="flex:12;background:#8080803b"></div>
+        <div style="flex:10;background:#f0f0f0"></div>
+        <div style="flex:4;background:#29b6f6"></div>
+        <div style="flex:2;background:#46dc64"></div>
+        <div style="flex:2;background:#dcaa32"></div>
+      </div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#171717"></i><div class="hex">#171717</div><div class="role">panel ground · 48%</div></div>
+      <div><i style="background:#131313"></i><div class="hex">#131313</div><div class="role">tooltip & sticky · 22%</div></div>
+      <div><i style="background:#8080803b"></i><div class="hex">#8080803b</div><div class="role">selected tab · 12%</div></div>
+      <div><i style="background:#f0f0f0"></i><div class="hex">#f0f0f0</div><div class="role">primary ink · 10%</div></div>
+      <div><i style="background:#29b6f6"></i><div class="hex">#29b6f6</div><div class="role">active toggle · 4%</div></div>
+      <div><i style="background:#46dc64"></i><div class="hex">#46dc64</div><div class="role">global badge · 2%</div></div>
+      <div><i style="background:#dcaa32"></i><div class="hex">#dcaa32</div><div class="role">zero-width ring · 2%</div></div>
+      <div><i style="background:#ffffff1a"></i><div class="hex">#ffffff1a</div><div class="role">1px hairline</div></div>
+    </div>
+    <div>
+      <div class="mode-label">Light theme mirror</div>
+      <div class="strip light">
+        <div style="flex:52;background:#f7f7f7"></div>
+        <div style="flex:24;background:#e7e7e7"></div>
+        <div style="flex:12;background:#cfcfcf9e"></div>
+        <div style="flex:8;background:#161616"></div>
+        <div style="flex:4;background:#29b6f6"></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · system sans and tab mono" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .card { padding: 24px; display: grid; grid-template-columns: auto 1fr; gap: 6px 24px; align-items: end; }
+    .aa { font-size: 96px; line-height: 0.85; letter-spacing: -0.03em; font-weight: 600; }
+    .set { font-size: 13px; line-height: 20px; color: var(--taste-ink-soft); word-break: break-all; }
+    .weights { grid-column: 1 / -1; margin-top: 18px; border-top: 1px solid var(--taste-line); }
+    .weights div { display: flex; justify-content: space-between; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--taste-line); font-size: 17px; }
+    .weights span { font-size: 11px; font-weight: 400; color: var(--taste-ink-soft); }
+    .mono { font-family: var(--taste-mono); font-weight: 600; }
+    .name { grid-column: 1 / -1; margin-top: 12px; font-size: 12px; color: var(--taste-ink-soft); }
+  </style>
+  <div class="card">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 :;_-</div>
+    <div class="weights">
+      <div style="font-weight:600">Emote tooltip heading <span>600 · tooltip title, scope tag</span></div>
+      <div style="font-weight:500">Channel emote set <span>500 · sticky set header</span></div>
+      <div style="font-weight:400">by CreatorName <span>400 · metadata, search input</span></div>
+      <div class="mono">PROVIDER TAB <span>600 mono · active provider label</span></div>
+    </div>
+    <div class="name">System UI Sans + SF Mono (replaces Roboto for native Safari parity)</div>
+  </div>
+</template>
+
+<template id="type-scale" data-name="Type scale · tooltip title to compact hint" data-w="680">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .row { display: grid; grid-template-columns: 1fr 230px; align-items: baseline; gap: 20px; padding: 12px 24px; border-top: 1px solid var(--taste-line); }
+    .row:first-child { border-top: 0; padding-top: 22px; }
+    .row:last-child { padding-bottom: 22px; }
+    .label { font-size: 11px; line-height: 15px; color: var(--taste-ink-soft); font-family: var(--taste-mono); }
+  </style>
+  <div class="row"><span style="font: 600 15px/20px var(--taste-sans)">WaveHello</span><span class="label">tooltip title · 600 · 15/20 · 0</span></div>
+  <div class="row"><span style="font: 600 15px/18px var(--taste-mono)">PACK A</span><span class="label">provider tab · 600 · 15/18 · 0</span></div>
+  <div class="row"><span style="font: 500 15px/20px var(--taste-sans)">Room Favorites</span><span class="label">set header · 500 · 15/20 · 0</span></div>
+  <div class="row"><span style="font: 400 13px/18px var(--taste-sans)">by pixelcraft</span><span class="label">author & scope · 400 · 13/18 · 0</span></div>
+  <div class="row"><span style="font: 400 12px/16px var(--taste-sans); color: var(--taste-ink-soft)">Search emotes</span><span class="label">search & compact · 400 · 12/16 · 0</span></div>
+</template>
+
+<template id="signature" data-name="Signature · floating emote picker with provider rail" data-w="720">
+  <style>
+    :host { display: grid; place-items: center; padding: 28px; background: #0e0e10; color: var(--taste-ink); font-family: var(--taste-sans); }
+    .picker {
+      width: 340px;
+      background: #171717eb;
+      border-radius: var(--taste-radius);
+      outline: 1px solid var(--taste-line);
+      overflow: hidden;
+    }
+    .header {
+      background: hsla(0, 0%, 50%, 6%);
+      border-bottom: 1px solid var(--taste-line);
+    }
+    .providers {
+      display: flex;
+      gap: 5px;
+      padding: 9px 8px;
+      align-items: center;
+    }
+    .tab {
+      display: grid;
+      place-items: center;
+      height: 30px;
+      width: 40%;
+      border: 0;
+      border-radius: var(--taste-radius);
+      background: hsla(0, 0%, 50%, 6%);
+      color: var(--taste-ink-soft);
+      cursor: pointer;
+      transition: width 120ms var(--taste-ease), background 150ms var(--taste-ease);
+    }
+    .tab:hover { background: #80808029; }
+    .tab:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 1px; }
+    .tab[data-selected="true"] {
+      width: 100%;
+      grid-template-columns: 26px 1fr;
+      background: var(--taste-highlight);
+      color: var(--taste-ink);
+      padding: 0 6px;
+    }
+    .tab span { font: 600 13px/1 var(--taste-mono); }
+    .search { position: relative; height: 32px; }
+    .search svg { position: absolute; left: 10px; top: 9px; color: var(--taste-ink-soft); pointer-events: none; }
+    .search input {
+      width: 100%; height: 100%; box-sizing: border-box;
+      border: 0; padding: 0 10px 0 30px;
+      background: var(--taste-ground); color: var(--taste-ink);
+      font: 400 12px/1 var(--taste-sans); outline: none;
+      transition: background-color 140ms;
+    }
+    .search input:focus { background: var(--taste-surface); }
+    .body { display: grid; grid-template-columns: 1fr 38px; height: 248px; }
+    .scroll { overflow: hidden; }
+    .set-hdr {
+      display: grid; grid-template-columns: 20px 1fr 20px; gap: 6px; align-items: center;
+      height: 30px; padding: 0 10px; background: var(--taste-surface);
+      font: 500 13px/1 var(--taste-sans);
+    }
+    .grid { display: flex; flex-wrap: wrap; padding: 5px; gap: 5px; }
+    .tile {
+      position: relative;
+      display: grid; place-items: center;
+      height: 40px; width: 40px;
+      background: hsla(0, 0%, 50%, 6%);
+      border-radius: var(--taste-radius);
+      cursor: pointer;
+    }
+    .tile.wide { width: 62px; }
+    .tile.zw { box-shadow: inset 0 0 0 1px var(--taste-zw); }
+    .tile:hover, .tile.is-hover { background: hsla(0, 0%, 50%, 32%); }
+    .rail {
+      display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0;
+      background: hsla(0, 0%, 50%, 6%);
+      border-left: 1px solid var(--taste-line);
+    }
+    .rail-item {
+      width: 26px; height: 26px; border-radius: 5px; display: grid; place-items: center;
+      background: hsla(0, 0%, 50%, 14%); color: var(--taste-ink);
+    }
+    .rail-item.active { background: hsla(0, 0%, 50%, 34%); outline: 1px solid var(--taste-line); }
+    .compact-tip {
+      position: absolute; bottom: 46px; left: 50%; transform: translateX(-50%);
+      padding: 3px 6px; border-radius: 4px; background: var(--taste-surface);
+      outline: 1px solid var(--taste-line); font-size: 11px; white-space: nowrap;
+    }
+    @media (prefers-reduced-motion: reduce) { .tab, .search input { transition: none; } }
+  </style>
+  <div class="picker">
+    <div class="header">
+      <div class="providers">
+        <button class="tab" type="button" data-selected="true" aria-label="Primary pack">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><polygon points="2,3 14,3 9,13 6,13 10,6 2,6"/></svg>
+          <span>PACK 1</span>
+        </button>
+        <button class="tab" type="button" aria-label="Pack two">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="5"/></svg>
+        </button>
+        <button class="tab" type="button" aria-label="Pack three">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><rect x="3" y="3" width="10" height="10" rx="2"/></svg>
+        </button>
+        <button class="tab" type="button" aria-label="Platform">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M3 2h10v8l-3 3H7l-2 2v-2H3z"/></svg>
+        </button>
+        <button class="tab" type="button" aria-label="Emoji">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><circle cx="6" cy="6.5" r="0.8" fill="currentColor"/><circle cx="10" cy="6.5" r="0.8" fill="currentColor"/><path d="M5.5 10c.7 1 1.6 1.5 2.5 1.5s1.8-.5 2.5-1.5"/></svg>
+        </button>
+      </div>
+      <div class="search">
+        <svg width="12" height="12" viewBox="0 0 14 14" fill="currentColor"><path d="M11.37 5.69c0 1.25-.41 2.41-1.09 3.35l3.46 3.46a.88.88 0 0 1-1.24 1.24l-3.46-3.46A5.69 5.69 0 1 1 11.37 5.69Zm-5.68 3.94a3.94 3.94 0 1 0 0-7.88 3.94 3.94 0 0 0 0 7.88Z"/></svg>
+        <input type="text" value="" placeholder="Search emotes..." aria-label="Search emotes" />
+      </div>
+    </div>
+    <div class="body">
+      <div class="scroll">
+        <div class="set-hdr">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="#29b6f6"><polygon points="2,3 14,3 9,13 6,13 10,6 2,6"/></svg>
+          <span>Channel Emotes</span>
+          <svg width="9" height="6" viewBox="0 0 9 6" fill="currentColor"><path d="M1 5l3.5-4L8 5"/></svg>
+        </div>
+        <div class="grid">
+          <div class="tile is-hover">
+            <div class="compact-tip">Hopeful</div>
+            <svg width="26" height="26" viewBox="0 0 28 28"><circle cx="14" cy="14" r="11" fill="#5da664"/><circle cx="10" cy="12" r="2.2" fill="#fff"/><circle cx="18" cy="12" r="2.2" fill="#fff"/><circle cx="10.5" cy="12" r="1" fill="#111"/><circle cx="18.5" cy="12" r="1" fill="#111"/><path d="M9 18c2 1.8 8 1.8 10 0" stroke="#1b3a1f" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+          </div>
+          <div class="tile wide">
+            <svg width="48" height="24" viewBox="0 0 48 24"><rect x="2" y="3" width="44" height="18" rx="6" fill="#3a6ea5"/><circle cx="16" cy="11" r="2.5" fill="#fff"/><circle cx="32" cy="11" r="2.5" fill="#fff"/><path d="M19 16h10" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
+          </div>
+          <div class="tile zw">
+            <svg width="26" height="26" viewBox="0 0 28 28"><path d="M6 17h16l-2-9-6 3-6-3-2 9Z" fill="#dcaa32"/></svg>
+          </div>
+          <div class="tile"><svg width="24" height="24" viewBox="0 0 28 28"><circle cx="14" cy="14" r="10" fill="#c96b4b"/><path d="M9 12l3 2-3 2M19 12l-3 2 3 2" stroke="#fff" stroke-width="1.8" fill="none"/></svg></div>
+          <div class="tile"><svg width="24" height="24" viewBox="0 0 28 28"><rect x="4" y="5" width="20" height="18" rx="5" fill="#7d5ba6"/><circle cx="11" cy="13" r="1.8" fill="#fff"/><circle cx="17" cy="13" r="1.8" fill="#fff"/></svg></div>
+          <div class="tile"><svg width="24" height="24" viewBox="0 0 28 28"><circle cx="14" cy="14" r="10" fill="#46a3a3"/><path d="M10 16c2 2 6 2 8 0" stroke="#fff" stroke-width="2" fill="none"/></svg></div>
+        </div>
+        <div class="set-hdr">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="#46dc64"><circle cx="8" cy="8" r="6"/></svg>
+          <span>Global Emotes</span>
+          <svg width="9" height="6" viewBox="0 0 9 6" fill="currentColor"><path d="M1 5l3.5-4L8 5"/></svg>
+        </div>
+        <div class="grid">
+          <div class="tile"><svg width="24" height="24" viewBox="0 0 28 28"><circle cx="14" cy="14" r="10" fill="#e0b248"/></svg></div>
+          <div class="tile"><svg width="24" height="24" viewBox="0 0 28 28"><rect x="5" y="5" width="18" height="18" rx="4" fill="#5b8be0"/></svg></div>
+          <div class="tile wide"><svg width="46" height="22" viewBox="0 0 46 22"><rect x="2" y="3" width="42" height="16" rx="5" fill="#d95b7a"/></svg></div>
+          <div class="tile"><svg width="24" height="24" viewBox="0 0 28 28"><polygon points="14,3 24,23 4,23" fill="#5da664"/></svg></div>
+        </div>
+      </div>
+      <div class="rail">
+        <div class="rail-item active">C</div>
+        <div class="rail-item">G</div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<template id="provider-tabs" data-name="Tabs · provider strip states" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 24px; display: grid; gap: 14px; }
+    .labels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; font-size: 11px; color: var(--taste-ink-soft); }
+    .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; align-items: center; }
+    .tab {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 32px; border: 0; border-radius: var(--taste-radius);
+      background: hsla(0, 0%, 50%, 6%); color: var(--taste-ink-soft);
+      font: 600 13px/1 var(--taste-mono); cursor: pointer;
+    }
+    .tab.hover, .tab:hover { background: #80808029; }
+    .tab.selected { background: var(--taste-highlight); color: var(--taste-ink); }
+    .tab.focus, .tab:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+  </style>
+  <div class="wrap">
+    <div class="labels"><span>rest</span><span>hover</span><span>selected</span><span>focus</span></div>
+    <div class="row">
+      <button class="tab" type="button">●</button>
+      <button class="tab hover" type="button">●</button>
+      <button class="tab selected" type="button">● PACK</button>
+      <button class="tab selected focus" type="button">● PACK</button>
+    </div>
+  </div>
+</template>
+
+<template id="tooltips" data-name="Tooltips · picker abbreviation vs chat detail card" data-w="640">
+  <style>
+    :host { display: block; background: #0e0e10; color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 26px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: center; justify-items: center; }
+    .col { display: grid; gap: 10px; justify-items: center; }
+    .cap { font-size: 11px; color: var(--taste-ink-soft); }
+    .compact {
+      background: var(--taste-surface);
+      outline: 1px solid var(--taste-line);
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 13px;
+    }
+    .detail {
+      background: var(--taste-surface);
+      outline: 1px solid var(--taste-line);
+      border-radius: var(--taste-radius);
+      padding: 10px 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      min-width: 170px;
+    }
+    .title-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+    .title-row strong { font-size: 15px; font-weight: 600; }
+    .author { font-size: 13px; color: var(--taste-ink); }
+    .author span { color: #29b6f6; }
+    .provider { font-size: 12px; color: var(--taste-ink-soft); }
+    .scope { font-size: 12px; font-weight: 600; color: var(--taste-global); }
+  </style>
+  <div class="wrap">
+    <div class="col">
+      <div class="compact">Hopeful</div>
+      <div class="cap">In picker popup: abbreviation only</div>
+    </div>
+    <div class="col">
+      <div class="detail">
+        <svg width="56" height="56" viewBox="0 0 28 28"><circle cx="14" cy="14" r="11" fill="#5da664"/><circle cx="10" cy="12" r="2.2" fill="#fff"/><circle cx="18" cy="12" r="2.2" fill="#fff"/><circle cx="10.5" cy="12" r="1" fill="#111"/><circle cx="18.5" cy="12" r="1" fill="#111"/><path d="M9 18c2 1.8 8 1.8 10 0" stroke="#1b3a1f" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        <div class="title-row">
+          <strong>Hopeful</strong>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="#29b6f6"><polygon points="2,3 14,3 9,13 6,13 10,6 2,6"/></svg>
+        </div>
+        <div class="author">by <span>pixelcraft</span></div>
+        <div class="provider">Provider · Pack 1</div>
+        <div class="scope">Global Emote</div>
+      </div>
+      <div class="cap">In chat: preview, abbreviation, author, provider</div>
+    </div>
+  </div>
+</template>
+
+<template id="application" data-name="Application · Safari toolbar popup status panel" data-w="420">
+  <style>
+    :host { display: grid; place-items: center; padding: 24px; background: #0e0e10; color: var(--taste-ink); font-family: var(--taste-sans); }
+    .popup {
+      width: 300px;
+      background: var(--taste-ground);
+      outline: 1px solid var(--taste-line);
+      border-radius: var(--taste-radius);
+      overflow: hidden;
+    }
+    .top {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; background: var(--taste-surface);
+      border-bottom: 1px solid var(--taste-line);
+    }
+    .top strong { font-size: 13px; font-weight: 600; }
+    .badge { font: 600 11px/1 var(--taste-mono); color: var(--taste-accent); }
+    .rows { padding: 10px 14px; display: grid; gap: 8px; }
+    .row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 8px; border-radius: var(--taste-radius);
+      background: hsla(0, 0%, 50%, 6%); font-size: 12px;
+    }
+    .toggle {
+      width: 30px; height: 16px; border-radius: 4px; border: 0;
+      background: var(--taste-accent); position: relative; cursor: pointer;
+    }
+    .toggle::after {
+      content: ""; position: absolute; top: 2px; right: 2px;
+      width: 12px; height: 12px; border-radius: 2px; background: #fff;
+    }
+    .toggle:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    .foot { padding: 8px 14px 12px; font-size: 11px; color: var(--taste-ink-soft); }
+  </style>
+  <div class="popup">
+    <div class="top">
+      <strong>Emote Providers</strong>
+      <span class="badge">SAFARI MV3</span>
+    </div>
+    <div class="rows">
+      <div class="row"><span>Pack 1 Emotes</span><button class="toggle" type="button" aria-label="Toggle Pack 1"></button></div>
+      <div class="row"><span>Pack 2 Emotes</span><button class="toggle" type="button" aria-label="Toggle Pack 2"></button></div>
+      <div class="row"><span>Pack 3 Emotes</span><button class="toggle" type="button" aria-label="Toggle Pack 3"></button></div>
+      <div class="row"><span>Emoji Catalog</span><button class="toggle" type="button" aria-label="Toggle Emoji"></button></div>
+    </div>
+    <div class="foot">Active on stream chat tabs. Built-in GIF picker stays enabled.</div>
+  </div>
+</template>
+</body>
+</html>
