@@ -1,8 +1,10 @@
+import { startMainWorldBridge } from '../main-world/bridge';
+
 export default defineContentScript({
   matches: ['*://*.twitch.tv/*'],
   world: 'MAIN',
   runAt: 'document_idle',
   main() {
-    // Main-world Twitch bridge wired in Unit 3
+    startMainWorldBridge();
   },
 });

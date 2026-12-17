@@ -1,3 +1,5 @@
+import { registerRpcServer } from '../background/rpc-server';
+
 export default defineBackground(() => {
-  // RPC server wired in Unit 3
+  registerRpcServer();
 });
