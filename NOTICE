@@ -1,0 +1,48 @@
+7TV for Safari (Unofficial Safari Port)
+
+This project is an unofficial, independent Safari Manifest V3 port inspired by and
+incorporating visual assets from 7TV Web Extension 3. It is not affiliated with,
+sponsored by, or endorsed by SEVENTV SARL, Twitch Interactive, Inc., FrankerFaceZ,
+or BetterTTV (NightDev, LLC).
+
+Modifications from upstream:
+- Re-architected for Safari Manifest V3 using WXT and Vue 3.
+- Scoped exclusively to Twitch live chat with multi-provider emotes (7TV, FFZ, BTTV,
+  Twitch, Emoji), built-in Twitch Giphy preservation, emote search, and dual hover
+  tooltips.
+- Repackaged upstream emoji SVG sheets into category-based shards under public/emoji/
+  for on-demand loading in Safari.
+
+Third-party attributions:
+
+1. 7TV Web Extension 3
+   Copyright 2022 SEVENTV (SEVENTV SARL) and SevenTV/Extension contributors
+   Source: https://github.com/SevenTV/Extension (commit 4b82e4df873152b951c51159e4d59cf4b59a176c)
+   Contributors: https://github.com/SevenTV/Extension/graphs/contributors
+   License: Apache License 2.0 with Commons Clause License Condition v1.0
+   Used for: UI design reference, extension icons (public/icon/), provider SVG icons,
+   and upstream emoji sprite sources repackaged into public/emoji/.
+
+2. Twemoji
+   Copyright 2020 Twitter, Inc. and other contributors (community fork: jdecked/twemoji)
+   Source: https://github.com/twitter/twemoji and https://github.com/jdecked/twemoji
+   License: Graphics licensed under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+   Used for: Emoji SVG artwork bundled in public/emoji/.
+
+3. FrankerFaceZ (FFZ)
+   Created by Dan Salvato and SirStendec (FrankerFaceZ contributors)
+   Website: https://www.frankerfacez.com
+   Used for: Public FFZ emote API (api.frankerfacez.com) and provider logo.
+
+4. BetterTTV (BTTV)
+   Created by NightDev, LLC
+   Website: https://betterttv.com
+   Used for: Public BTTV emote API (api.betterttv.net) and provider logo.
+
+5. Twitch & Giphy
+   Twitch Interactive, Inc. (https://www.twitch.tv)
+   Used for: Native Twitch emote sets and built-in Twitch Giphy integration.
+
+6. Frameworks & Tooling
+   - WXT (https://wxt.dev) by Aaron Kowalski (aklinker1) and contributors (MIT)
+   - Vue 3 (https://vuejs.org) by Evan You and contributors (MIT)
