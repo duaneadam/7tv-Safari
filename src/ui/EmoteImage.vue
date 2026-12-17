@@ -14,6 +14,7 @@ const props = withDefaults(
     requestEmojiShard: (shard: number) => void;
     previewMode?: boolean;
     thumbnail?: boolean;
+    animate?: boolean;
     fallbackText?: string;
     eager?: boolean;
   }>(),
@@ -21,6 +22,7 @@ const props = withDefaults(
     emojiVersion: 0,
     previewMode: false,
     thumbnail: false,
+    animate: false,
     fallbackText: undefined,
     eager: false,
   },
@@ -83,9 +85,9 @@ onBeforeUnmount(() => {
   clearUpgradeTimer();
   const img = imgEl.value;
   if (img !== null) {
-    // Abort any in-flight request and release WebKit decoded frame buffers immediately
-    img.srcset = '';
-    img.src = '';
+    // Remove src/srcset attributes instead of setting src="" (which resolves to page URL and fires HTTP GETs)
+    img.removeAttribute('srcset');
+    img.removeAttribute('src');
   }
 });
 
@@ -97,6 +99,9 @@ const rasterSrc = computed(() => {
     return previewUpgraded.value
       ? bestPreviewUrl(props.image.sources)
       : baseImageUrl(props.image.sources);
+  }
+  if (props.thumbnail && !props.animate && props.image.staticUrl) {
+    return props.image.staticUrl;
   }
   return baseImageUrl(props.image.sources);
 });

@@ -1,5 +1,7 @@
 export interface ReactFiber {
   readonly return?: ReactFiber | null;
+  readonly child?: ReactFiber | null;
+  readonly sibling?: ReactFiber | null;
   readonly stateNode?: unknown;
   readonly memoizedProps?: unknown;
 }
@@ -79,32 +81,58 @@ function extractCacheData(candidate: unknown): Record<string, unknown> | null {
   return null;
 }
 
+function readCacheFromFiber(fiber: ReactFiber): Record<string, unknown> | null {
+  const props = fiber.memoizedProps as Record<string, unknown> | null | undefined;
+  if (typeof props !== 'object' || props === null) {
+    return null;
+  }
+  const value = props.value as Record<string, unknown> | null | undefined;
+  const clientFromContext =
+    typeof value === 'object' && value !== null
+      ? (value.client as Record<string, unknown> | null | undefined)
+      : null;
+  const cacheFromContext = extractCacheData(clientFromContext?.cache);
+  if (cacheFromContext !== null) {
+    return cacheFromContext;
+  }
+
+  const clientFromProps = props.client as Record<string, unknown> | null | undefined;
+  return extractCacheData(clientFromProps?.cache);
+}
+
 export function findApolloCacheData(
   el: Element,
-  maxDepth = 400,
+  maxDepth = 2000,
 ): Record<string, unknown> | null {
   let fiber: ReactFiber | null | undefined = getReactFiber(el);
 
   for (let depth = 0; fiber && depth < maxDepth; depth += 1) {
-    const props = fiber.memoizedProps as Record<string, unknown> | null | undefined;
-    if (typeof props === 'object' && props !== null) {
-      const value = props.value as Record<string, unknown> | null | undefined;
-      const clientFromContext =
-        typeof value === 'object' && value !== null
-          ? (value.client as Record<string, unknown> | null | undefined)
-          : null;
-      const cacheFromContext = extractCacheData(clientFromContext?.cache);
-      if (cacheFromContext !== null) {
-        return cacheFromContext;
-      }
-
-      const clientFromProps = props.client as Record<string, unknown> | null | undefined;
-      const cacheFromProps = extractCacheData(clientFromProps?.cache);
-      if (cacheFromProps !== null) {
-        return cacheFromProps;
-      }
+    const found = readCacheFromFiber(fiber);
+    if (found !== null) {
+      return found;
     }
     fiber = fiber.return;
+  }
+
+  // Fallback: walk down from Twitch's #root container (BFS, bounded to 80 nodes)
+  const doc = el.ownerDocument;
+  const rootEl = doc?.getElementById('root');
+  const rootFiber = rootEl ? getReactFiber(rootEl) : null;
+  if (rootFiber !== null) {
+    const queue: ReactFiber[] = [rootFiber];
+    for (let visited = 0; queue.length > 0 && visited < 80; visited += 1) {
+      const current = queue.shift()!;
+      const found = readCacheFromFiber(current);
+      if (found !== null) {
+        return found;
+      }
+      if (current.child) {
+        queue.push(current.child);
+      }
+      if (current.sibling) {
+        queue.push(current.sibling);
+      }
+    }
   }
 
   return null;

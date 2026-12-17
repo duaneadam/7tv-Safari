@@ -393,7 +393,57 @@ describe('main-world reader', () => {
       ).toBe(true);
     }
 
-    // 7. Missing Apollo cache -> false (fail-closed)
+    // 7. Deep fiber chain (> 500 hops, matching real Twitch channel depth) + parameterized subscriptionBenefit -> true
+    {
+      const inputEl = document.createElement('div');
+      inputEl.className = 'chat-input';
+      const { ctrl } = makeChatInputController();
+      delete (ctrl.props as Record<string, unknown>).gifPickerConfig;
+      let chain: ReactFiber = {
+        memoizedProps: {
+          value: {
+            client: {
+              cache: {
+                data: {
+                  data: {
+                    ROOT_QUERY: {
+                      'gifPickerConfig({"channelID":"22484632"})': {
+                        isEnabled: true,
+                        isAllowlisted: true,
+                      },
+                    },
+                    'User:22484632': {
+                      id: '22484632',
+                      self: {
+                        'subscriptionBenefit({"includeExpiredDunning":true})': { __ref: 'SubBenefit:deep' },
+                      },
+                    },
+                    'SubBenefit:deep': { tier: '3000' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        return: null,
+      };
+      for (let i = 0; i < 520; i += 1) {
+        chain = { return: chain };
+      }
+      attachFiber(inputEl, { stateNode: inputEl, return: { stateNode: ctrl, return: chain } });
+      const chatCtrl = makeChatController({ userID: '9999', isLoggedIn: true });
+      expect(
+        readGifAvailable({
+          inputCtrl: ctrl,
+          chatCtrl,
+          channelId: '22484632',
+          channelLogin: 'forsen',
+          anchorEl: inputEl,
+        }),
+      ).toBe(true);
+    }
+
+    // 8. Missing Apollo cache -> false (fail-closed)
     {
       const { inputEl, ctrl } = makeInputWithCache(null);
       const chatCtrl = makeChatController({ userID: '9999', isLoggedIn: true });

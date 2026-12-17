@@ -167,6 +167,10 @@ export function normalizeTwitchSets(
       if (sources.length === 0) {
         continue;
       }
+      const staticUrl = sanitizeImageUrl(
+        `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(wireEmote.id)}/static/${theme}/1.0`,
+        'TWITCH',
+      );
 
       acc.seenIds.add(wireEmote.id);
       acc.emotes.push({
@@ -183,6 +187,7 @@ export function normalizeTwitchSets(
           width: null,
           height: null,
           sources,
+          ...(staticUrl !== null ? { staticUrl } : {}),
         },
       });
     }

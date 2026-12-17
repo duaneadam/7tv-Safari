@@ -26,6 +26,7 @@ const emit = defineEmits<{
 }>();
 
 const buttonEl = ref<HTMLButtonElement | null>(null);
+const isHovered = ref(false);
 
 const aspectBucket = computed(() => {
   if (props.emote.image.kind === 'sprite') {
@@ -35,6 +36,7 @@ const aspectBucket = computed(() => {
 });
 
 function showCompact(): void {
+  isHovered.value = true;
   const el = buttonEl.value;
   if (el === null) {
     return;
@@ -43,6 +45,7 @@ function showCompact(): void {
 }
 
 function hideCompact(): void {
+  isHovered.value = false;
   const el = buttonEl.value;
   if (el === null) {
     return;
@@ -76,6 +79,7 @@ onBeforeUnmount(() => {
       :image="emote.image"
       :alt="emote.name"
       :thumbnail="true"
+      :animate="isHovered"
       :fallback-text="emote.insertText"
       :emoji-version="emojiVersion"
       :get-emoji-data-url="getEmojiDataUrl"

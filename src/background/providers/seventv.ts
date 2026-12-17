@@ -16,6 +16,7 @@ const DATA_ZERO_WIDTH_FLAG = 256; // bit 8 on EmoteData.flags
 
 interface SevenTvHostFile {
   readonly name?: unknown;
+  readonly static_name?: unknown;
   readonly width?: unknown;
   readonly height?: unknown;
   readonly format?: unknown;
@@ -108,6 +109,7 @@ interface ExtractedImage {
   readonly width: number | null;
   readonly height: number | null;
   readonly sources: readonly RasterSource[];
+  readonly staticUrl: string | null;
 }
 
 function extractSevenTvImage(host: SevenTvHost | null | undefined): ExtractedImage | null {
@@ -127,7 +129,10 @@ function extractSevenTvImage(host: SevenTvHost | null | undefined): ExtractedIma
       ? webpFiles
       : rawFiles.filter((file) => fileMatchesFormat(file, ['PNG', 'GIF']));
 
-  const byScale = new Map<number, { source: RasterSource; width: number | null; height: number | null }>();
+  const byScale = new Map<
+    number,
+    { source: RasterSource; width: number | null; height: number | null; staticUrl: string | null }
+  >();
 
   for (const file of selectedFiles) {
     if (typeof file.name !== 'string') {
@@ -145,11 +150,16 @@ function extractSevenTvImage(host: SevenTvHost | null | undefined): ExtractedIma
     if (url === null) {
       continue;
     }
+    const staticUrl =
+      typeof file.static_name === 'string' && file.static_name.trim().length > 0
+        ? sanitizeImageUrl(`${baseUrl}/${file.static_name.trim()}`, '7TV')
+        : null;
     if (!byScale.has(scale)) {
       byScale.set(scale, {
         source: { scale, url },
         width: toPositiveNumber(file.width),
         height: toPositiveNumber(file.height),
+        staticUrl,
       });
     }
   }
@@ -161,11 +171,13 @@ function extractSevenTvImage(host: SevenTvHost | null | undefined): ExtractedIma
   const entries = [...byScale.entries()].sort((a, b) => a[0] - b[0]);
   const sources = entries.map(([, entry]) => entry.source);
   const oneX = byScale.get(1);
+  const lowestEntry = entries[0]?.[1];
 
   return {
     width: oneX?.width ?? null,
     height: oneX?.height ?? null,
     sources,
+    staticUrl: oneX?.staticUrl ?? lowestEntry?.staticUrl ?? null,
   };
 }
 
@@ -216,6 +228,7 @@ function normalizeSevenTvEmote(raw: unknown): Emote | null {
       width: image.width,
       height: image.height,
       sources: image.sources,
+      ...(image.staticUrl !== null ? { staticUrl: image.staticUrl } : {}),
     },
   };
 }

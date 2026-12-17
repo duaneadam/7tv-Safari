@@ -398,6 +398,7 @@ describe('FFZ provider', () => {
           { scale: 1, url: 'https://cdn.frankerfacez.com/emote/100/animated/1' },
           { scale: 2, url: 'https://cdn.frankerfacez.com/emote/100/animated/2' },
         ],
+        staticUrl: 'https://cdn.frankerfacez.com/emote/100/1',
       },
     });
   });

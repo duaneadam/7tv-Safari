@@ -22,6 +22,7 @@ export type EmoteImage =
       readonly width: number | null;
       readonly height: number | null;
       readonly sources: readonly RasterSource[];
+      readonly staticUrl?: string | null;
     }
   | {
       readonly kind: 'sprite';

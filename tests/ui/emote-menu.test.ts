@@ -221,41 +221,49 @@ describe('EmoteMenu.vue', () => {
   });
 
   it('filters emotes, hides empty providers, auto-switches on search, and restores original tab on clear', async () => {
-    const state = buildPopulatedState();
-    const searchIndex = buildSearchIndex(buildCatalog(state));
-    const tooltip = createTooltipController();
+    vi.useFakeTimers();
+    try {
+      const state = buildPopulatedState();
+      const searchIndex = buildSearchIndex(buildCatalog(state));
+      const tooltip = createTooltipController();
 
-    const wrapper = mount(EmoteMenu, {
-      props: {
-        anchorEl: null,
-        gifAvailable: true,
-        searchIndex,
-        state,
-        tooltip,
-        getEmojiDataUrl: () => null,
-        requestEmojiShard: () => undefined,
-      },
-    });
+      const wrapper = mount(EmoteMenu, {
+        props: {
+          anchorEl: null,
+          gifAvailable: true,
+          searchIndex,
+          state,
+          tooltip,
+          getEmojiDataUrl: () => null,
+          requestEmojiShard: () => undefined,
+        },
+      });
 
-    // User selects FFZ tab explicitly
-    await wrapper.find('[data-provider="FFZ"]').trigger('click');
-    expect(wrapper.find('[data-provider="FFZ"]').attributes('data-selected')).toBe('true');
+      // User selects FFZ tab explicitly
+      await wrapper.find('[data-provider="FFZ"]').trigger('click');
+      expect(wrapper.find('[data-provider="FFZ"]').attributes('data-selected')).toBe('true');
 
-    // Search for a BTTV-only emote -> hides empty providers, auto-switches to BTTV
-    const input = wrapper.find('.stv-search-input');
-    await input.setValue('catJAM');
+      // Search for a BTTV-only emote -> debounces 120ms, hides empty providers, auto-switches to BTTV
+      const input = wrapper.find('.stv-search-input');
+      await input.setValue('catJAM');
+      vi.advanceTimersByTime(140);
+      await nextTick();
 
-    const visibleTabs = wrapper.findAll('[role="tab"]');
-    expect(visibleTabs.map((t) => t.attributes('data-provider'))).toEqual(['BTTV']);
-    expect(wrapper.find('[data-provider="BTTV"]').attributes('data-selected')).toBe('true');
-    expect(wrapper.findAll('.stv-cell')).toHaveLength(1);
-    expect(wrapper.find('.stv-cell').attributes('aria-label')).toBe('catJAM');
-    expect(wrapper.find('.stv-cell').classes()).toContain('stv-cell--zw');
+      const visibleTabs = wrapper.findAll('[role="tab"]');
+      expect(visibleTabs.map((t) => t.attributes('data-provider'))).toEqual(['BTTV']);
+      expect(wrapper.find('[data-provider="BTTV"]').attributes('data-selected')).toBe('true');
+      expect(wrapper.findAll('.stv-cell')).toHaveLength(1);
+      expect(wrapper.find('.stv-cell').attributes('aria-label')).toBe('catJAM');
+      expect(wrapper.find('.stv-cell').classes()).toContain('stv-cell--zw');
 
-    // Clearing search restores user's chosen FFZ tab
-    await input.setValue('');
-    expect(wrapper.findAll('[role="tab"]')).toHaveLength(5);
-    expect(wrapper.find('[data-provider="FFZ"]').attributes('data-selected')).toBe('true');
+      // Clearing search restores user's chosen FFZ tab immediately
+      await input.setValue('');
+      await nextTick();
+      expect(wrapper.findAll('[role="tab"]')).toHaveLength(5);
+      expect(wrapper.find('[data-provider="FFZ"]').attributes('data-selected')).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('triggers compactTooltip with abbreviation only on hover and emits select on click', async () => {
@@ -296,60 +304,67 @@ describe('EmoteMenu.vue', () => {
   });
 
   it('handles Escape (clear then close), ArrowDown provider cycling, empty search, and retry on failed slot', async () => {
-    let state = createInitialState();
-    state = reduceState(state, {
-      type: 'channel-changed',
-      ref: { id: '42', login: 'gorgc', displayName: 'Gorgc' },
-    });
-    state = reduceState(state, {
-      type: 'channel-slot',
-      channelId: '42',
-      provider: '7TV',
-      slot: { status: 'failed', error: { code: 'network' } },
-    });
-    state = reduceState(state, {
-      type: 'global-slot',
-      provider: '7TV',
-      slot: { status: 'ready', sets: [] },
-    });
+    vi.useFakeTimers();
+    try {
+      let state = createInitialState();
+      state = reduceState(state, {
+        type: 'channel-changed',
+        ref: { id: '42', login: 'gorgc', displayName: 'Gorgc' },
+      });
+      state = reduceState(state, {
+        type: 'channel-slot',
+        channelId: '42',
+        provider: '7TV',
+        slot: { status: 'failed', error: { code: 'network' } },
+      });
+      state = reduceState(state, {
+        type: 'global-slot',
+        provider: '7TV',
+        slot: { status: 'ready', sets: [] },
+      });
 
-    const searchIndex = buildSearchIndex(buildCatalog(state));
-    const tooltip = createTooltipController();
+      const searchIndex = buildSearchIndex(buildCatalog(state));
+      const tooltip = createTooltipController();
 
-    const wrapper = mount(EmoteMenu, {
-      props: {
-        anchorEl: null,
-        gifAvailable: false,
-        searchIndex,
-        state,
-        tooltip,
-        getEmojiDataUrl: () => null,
-        requestEmojiShard: () => undefined,
-      },
-    });
+      const wrapper = mount(EmoteMenu, {
+        props: {
+          anchorEl: null,
+          gifAvailable: false,
+          searchIndex,
+          state,
+          tooltip,
+          getEmojiDataUrl: () => null,
+          requestEmojiShard: () => undefined,
+        },
+      });
 
-    // Failed state shows Retry button
-    expect(wrapper.text()).toContain("Couldn't load 7TV emotes");
-    await wrapper.find('.stv-retry-btn').trigger('click');
-    expect(wrapper.emitted('retry')).toEqual([['7TV', 'CHANNEL']]);
+      // Failed state shows Retry button
+      expect(wrapper.text()).toContain("Couldn't load 7TV emotes");
+      await wrapper.find('.stv-retry-btn').trigger('click');
+      expect(wrapper.emitted('retry')).toEqual([['7TV', 'CHANNEL']]);
 
-    // Search with no matches
-    const input = wrapper.find('.stv-search-input');
-    await input.setValue('nonexistent');
-    expect(wrapper.text()).toContain("No emotes match 'nonexistent'");
+      // Search with no matches
+      const input = wrapper.find('.stv-search-input');
+      await input.setValue('nonexistent');
+      vi.advanceTimersByTime(140);
+      await nextTick();
+      expect(wrapper.text()).toContain("No emotes match 'nonexistent'");
 
-    // Escape clears search first without closing
-    await input.trigger('keydown', { key: 'Escape' });
-    expect((input.element as HTMLInputElement).value).toBe('');
-    expect(wrapper.emitted('close')).toBeUndefined();
+      // Escape clears search first without closing
+      await input.trigger('keydown', { key: 'Escape' });
+      expect((input.element as HTMLInputElement).value).toBe('');
+      expect(wrapper.emitted('close')).toBeUndefined();
 
-    // Second Escape emits close
-    await input.trigger('keydown', { key: 'Escape' });
-    expect(wrapper.emitted('close')).toHaveLength(1);
+      // Second Escape emits close
+      await input.trigger('keydown', { key: 'Escape' });
+      expect(wrapper.emitted('close')).toHaveLength(1);
 
-    // ArrowDown cycles provider from 7TV -> FFZ
-    await input.trigger('keydown', { key: 'ArrowDown' });
-    expect(wrapper.find('[data-provider="FFZ"]').attributes('data-selected')).toBe('true');
+      // ArrowDown cycles provider from 7TV -> FFZ
+      await input.trigger('keydown', { key: 'ArrowDown' });
+      expect(wrapper.find('[data-provider="FFZ"]').attributes('data-selected')).toBe('true');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -464,6 +479,7 @@ describe('mountShadowUi', () => {
             kind: 'raster',
             width: 32,
             height: 32,
+            staticUrl: `https://cdn.7tv.app/emote/r-${i}/1x_static.webp`,
             sources: [
               { scale: 1, url: `https://cdn.7tv.app/emote/r-${i}/1x.webp` },
               { scale: 2, url: `https://cdn.7tv.app/emote/r-${i}/2x.webp` },
@@ -526,11 +542,22 @@ describe('mountShadowUi', () => {
       });
       await nextTick();
 
-      // 1. 7TV picker cells render 1x thumbnails only (no srcset), and only chunk 0 (24) is mounted
+      // 1. 7TV picker cells render static 1x thumbnails at rest (no srcset) and animate only on hover
       const initialImgs = wrapper.findAll('.stv-cell img.stv-emote-img');
       expect(initialImgs).toHaveLength(24);
-      expect(initialImgs[0]?.attributes('src')).toBe('https://cdn.7tv.app/emote/r-0/1x.webp');
+      expect(initialImgs[0]?.attributes('src')).toBe('https://cdn.7tv.app/emote/r-0/1x_static.webp');
       expect(initialImgs[0]?.attributes('srcset')).toBeUndefined();
+
+      await wrapper.find('.stv-cell').trigger('pointerenter');
+      await nextTick();
+      expect(wrapper.find('.stv-cell img.stv-emote-img').attributes('src')).toBe(
+        'https://cdn.7tv.app/emote/r-0/1x.webp',
+      );
+      await wrapper.find('.stv-cell').trigger('pointerleave');
+      await nextTick();
+      expect(wrapper.find('.stv-cell img.stv-emote-img').attributes('src')).toBe(
+        'https://cdn.7tv.app/emote/r-0/1x_static.webp',
+      );
 
       // Switch to EMOJI tab
       observed.length = 0;

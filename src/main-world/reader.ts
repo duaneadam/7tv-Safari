@@ -333,12 +333,14 @@ function readApolloGifAvailable(
     if (!isRecord(selfObj)) {
       continue;
     }
-    const benefitObj = resolveApolloRef(cache, selfObj.subscriptionBenefit);
-    if (!isRecord(benefitObj)) {
-      continue;
-    }
-    if (parseSubscriberTier(benefitObj.tier) >= 2) {
-      return true;
+    for (const [selfKey, rawBenefit] of Object.entries(selfObj)) {
+      if (!selfKey.startsWith('subscriptionBenefit')) {
+        continue;
+      }
+      const benefitObj = resolveApolloRef(cache, rawBenefit);
+      if (isRecord(benefitObj) && parseSubscriberTier(benefitObj.tier) >= 2) {
+        return true;
+      }
     }
   }
 

@@ -112,10 +112,12 @@ function normalizeFfzEmote(raw: unknown): Emote | null {
   }
 
   const animatedSources = parseUrlMap(emote.animated);
-  const sources = animatedSources.length > 0 ? animatedSources : parseUrlMap(emote.urls);
+  const staticSources = parseUrlMap(emote.urls);
+  const sources = animatedSources.length > 0 ? animatedSources : staticSources;
   if (sources.length === 0) {
     return null;
   }
+  const staticUrl = animatedSources.length > 0 ? (staticSources[0]?.url ?? null) : null;
 
   return {
     key: `FFZ:${id}`,
@@ -131,6 +133,7 @@ function normalizeFfzEmote(raw: unknown): Emote | null {
       width: toPositiveNumber(emote.width),
       height: toPositiveNumber(emote.height),
       sources,
+      ...(staticUrl !== null ? { staticUrl } : {}),
     },
   };
 }

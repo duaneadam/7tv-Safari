@@ -418,10 +418,10 @@ server.listen(0, '127.0.0.1', async () => {
         searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true, composed: true }));
         const hotkeysAfterF = window.__e2e.hotkeyCount;
 
-        // Filter for KEKW -> auto-switches to FFZ
+        // Filter for KEKW -> debounces 120ms and auto-switches to FFZ
         searchInput.value = 'KEKW';
         searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-        await wait(80);
+        await wait(180);
         const activeAfterSearch = shadow.querySelector('.stv-provider-tab[data-selected="true"]')?.getAttribute('data-provider');
         const visibleTabsDuringSearch = [...shadow.querySelectorAll('.stv-provider-tab')].map(b => b.getAttribute('data-provider'));
 

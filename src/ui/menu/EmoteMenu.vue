@@ -15,6 +15,7 @@ const MENU_WIDTH = 336;
 const DEFAULT_MENU_HEIGHT = 400;
 const FAST_SCROLL_PX_PER_SEC = 650;
 const SCROLL_SETTLE_MS = 140;
+const SEARCH_DEBOUNCE_MS = 120;
 
 const props = withDefaults(
   defineProps<{
@@ -43,6 +44,28 @@ const menuEl = ref<HTMLElement | null>(null);
 const scrollEl = ref<HTMLElement | null>(null);
 const selectedProvider = ref<ProviderId>('7TV');
 const query = ref('');
+const debouncedQuery = ref('');
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearSearchDebounce(): void {
+  if (searchDebounceTimer !== null) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+}
+
+watch(query, (next) => {
+  clearSearchDebounce();
+  if (next.trim().length === 0) {
+    debouncedQuery.value = '';
+    return;
+  }
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = null;
+    debouncedQuery.value = next;
+  }, SEARCH_DEBOUNCE_MS);
+});
+
 const activeSetId = ref<string | null>(null);
 const position = ref<MenuPosition>({ x: 8, y: 8 });
 const scrollDeferring = ref(false);
@@ -67,7 +90,7 @@ function resetScrollTracking(): void {
 }
 
 const menuView = computed(() =>
-  computeMenuView(props.searchIndex, query.value, selectedProvider.value),
+  computeMenuView(props.searchIndex, debouncedQuery.value, selectedProvider.value),
 );
 
 const isSearching = computed(() => menuView.value.query.length > 0);
@@ -336,6 +359,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  clearSearchDebounce();
   resetScrollTracking();
   props.tooltip.hide();
   if (typeof window !== 'undefined') {
@@ -396,7 +420,7 @@ const menuStyle = computed(() => ({
             :key="`${menuView.activeProvider}:${set.id}`"
             :set="set"
             :scroll-root="scrollEl"
-            :initially-visible="idx < 2"
+            :initially-visible="idx === 0"
             :defer-load="scrollDeferring"
             :emoji-version="emojiVersion"
             :get-emoji-data-url="getEmojiDataUrl"
