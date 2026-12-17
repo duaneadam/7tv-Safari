@@ -141,12 +141,22 @@ describe('Tab composition root lifecycle', () => {
     expect(document.querySelector('.stv-emote img')?.getAttribute('alt')).toBe('Prayge');
     expect(document.getElementById('gif-row')!.innerHTML).toBe(gifBefore);
 
-    // 3. Open picker, verify GIFs pill sends open-gifs and closes picker
+    // 3. Open picker: GIFs pill is hidden by default until bridge confirms eligibility
     ourBtn.click();
     await nextTick();
 
     const host = document.getElementById('stv-safari-ui')!;
     const shadow = host.shadowRoot!;
+    expect(shadow.querySelector('.stv-gifs-pill')).toBeNull();
+
+    // Bridge confirms GIF access -> GIFs pill appears, sends open-gifs, and closes picker
+    window.postMessage(
+      encodeBridgeMessage('ext', { t: 'gif-availability', available: true }),
+      window.location.origin,
+    );
+    await flush();
+    await nextTick();
+
     const gifsBtn = shadow.querySelector<HTMLButtonElement>('.stv-gifs-pill');
     expect(gifsBtn).toBeTruthy();
     gifsBtn!.click();

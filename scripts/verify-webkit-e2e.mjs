@@ -124,6 +124,8 @@ const FIXTURE_HTML = `<!doctype html>
       channelID: '1001',
       channelLogin: 'gorgc',
       channelDisplayName: 'Gorgc',
+      userID: '9999',
+      isLoggedIn: true,
       emoteSetsData: {
         loading: false,
         emoteSets: [
@@ -155,17 +157,44 @@ const FIXTURE_HTML = `<!doctype html>
     },
     props: {
       clearMenus() { window.__e2e.clearMenusCalled += 1; },
-      gifPickerConfig: { isEnabled: true },
     },
+  };
+
+  const apolloProviderFiber = {
+    memoizedProps: {
+      value: {
+        client: {
+          cache: {
+            data: {
+              data: {
+                ROOT_QUERY: {
+                  'gifPickerConfig({"channelID":"1001"})': {
+                    isEnabled: true,
+                    isAllowlisted: true,
+                  },
+                },
+                'User:1001': {
+                  id: '1001',
+                  self: {
+                    subscriptionBenefit: { tier: '2000' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    return: null,
   };
 
   document.querySelector('[data-a-target="chat-scroller"]').__reactFiber$e2e = {
     stateNode: chatController,
-    return: null,
+    return: apolloProviderFiber,
   };
   document.querySelector('.chat-input').__reactFiber$e2e = {
     stateNode: chatInputController,
-    return: null,
+    return: apolloProviderFiber,
   };
 
   // Extension runtime shim serving real RPC payloads + real packaged emoji index/shards

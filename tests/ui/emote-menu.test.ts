@@ -410,14 +410,15 @@ describe('mountShadowUi', () => {
     expect(document.getElementById('stv-safari-ui')).toBeNull();
   });
 
-  it('lazily defers offscreen emoji chunks until IntersectionObserver triggers', async () => {
+  it('virtualizes chunks bidirectionally, gates fast scroll, and renders 1x menu thumbnails without srcset', async () => {
+    vi.useFakeTimers();
     const callbacks: IntersectionObserverCallback[] = [];
     const observed: Element[] = [];
     const OriginalIO = globalThis.IntersectionObserver;
 
     class MockIntersectionObserver implements IntersectionObserver {
       readonly root: Element | Document | null = null;
-      readonly rootMargin = '200px 0px';
+      readonly rootMargin = '80px 0px';
       readonly thresholds = [0];
       constructor(cb: IntersectionObserverCallback) {
         callbacks.push(cb);
@@ -440,9 +441,10 @@ describe('mountShadowUi', () => {
 
     try {
       const requestedShards: number[] = [];
+      // 72 emojis -> 3 chunks of 24: chunk 0 (shard 0), chunk 1 (shard 1), chunk 2 (shard 2)
       const manyEmojis: Emote[] = [];
-      for (let i = 0; i < 60; i += 1) {
-        const shard = i < 48 ? 0 : 1;
+      for (let i = 0; i < 72; i += 1) {
+        const shard = Math.floor(i / 24);
         manyEmojis.push({
           key: `EMOJI:1f6${i.toString(16).padStart(2, '0')}`,
           id: `1f6${i.toString(16).padStart(2, '0')}`,
@@ -456,7 +458,44 @@ describe('mountShadowUi', () => {
         });
       }
 
+      const rasterEmotes: Emote[] = Array.from({ length: 50 }, (_, i) =>
+        makeEmote('7TV', `r-${i}`, `Emote${i}`, {
+          image: {
+            kind: 'raster',
+            width: 32,
+            height: 32,
+            sources: [
+              { scale: 1, url: `https://cdn.7tv.app/emote/r-${i}/1x.webp` },
+              { scale: 2, url: `https://cdn.7tv.app/emote/r-${i}/2x.webp` },
+              { scale: 4, url: `https://cdn.7tv.app/emote/r-${i}/4x.webp` },
+            ],
+          },
+        }),
+      );
+
       let state = createInitialState();
+      state = reduceState(state, {
+        type: 'channel-changed',
+        ref: { id: '42', login: 'gorgc', displayName: 'Gorgc' },
+      });
+      state = reduceState(state, {
+        type: 'channel-slot',
+        channelId: '42',
+        provider: '7TV',
+        slot: {
+          status: 'ready',
+          sets: [
+            {
+              id: '7tv-large',
+              provider: '7TV',
+              scope: 'CHANNEL',
+              name: '7TV Channel',
+              iconUrl: null,
+              emotes: rasterEmotes,
+            },
+          ],
+        },
+      });
       state = reduceState(state, {
         type: 'emoji-ready',
         sets: [
@@ -485,28 +524,73 @@ describe('mountShadowUi', () => {
           requestEmojiShard: (shard: number) => requestedShards.push(shard),
         },
       });
+      await nextTick();
 
+      // 1. 7TV picker cells render 1x thumbnails only (no srcset), and only chunk 0 (24) is mounted
+      const initialImgs = wrapper.findAll('.stv-cell img.stv-emote-img');
+      expect(initialImgs).toHaveLength(24);
+      expect(initialImgs[0]?.attributes('src')).toBe('https://cdn.7tv.app/emote/r-0/1x.webp');
+      expect(initialImgs[0]?.attributes('srcset')).toBeUndefined();
+
+      // Switch to EMOJI tab
+      observed.length = 0;
+      callbacks.length = 0;
+      requestedShards.length = 0;
       await wrapper.find('[data-provider="EMOJI"]').trigger('click');
       await nextTick();
 
-      // Chunk 0 (indices 0..47, shard 0) loaded immediately; chunk 1 (indices 48..59, shard 1) deferred!
+      const emitIO = (entries: Array<{ isIntersecting: boolean; target: Element }>) => {
+        for (const cb of callbacks) {
+          cb(entries as IntersectionObserverEntry[], {} as IntersectionObserver);
+        }
+      };
+
+      const chunkEls = wrapper.findAll('.stv-grid-chunk').map((w) => w.element as HTMLElement);
+      const chunk0 = chunkEls[0]!;
+      const chunk1 = chunkEls[1]!;
+      const chunk2 = chunkEls[2]!;
+      expect(chunkEls).toHaveLength(3);
+      expect(observed).toContain(chunk0);
+      expect(observed).toContain(chunk1);
+      expect(observed).toContain(chunk2);
+
+      // Chunk 0 loaded immediately; chunks 1 and 2 deferred
       expect(requestedShards).toContain(0);
       expect(requestedShards).not.toContain(1);
-      expect(observed.length).toBeGreaterThan(0);
+      expect(requestedShards).not.toContain(2);
 
-      // Simulate scrolling chunk 1 into view
-      const chunk1 = observed.find((el) => (el as HTMLElement).dataset.chunkIndex === '1');
-      expect(chunk1).toBeDefined();
-      for (const cb of callbacks) {
-        cb(
-          [{ isIntersecting: true, target: chunk1! } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      }
+      // 2. Fast scroll past chunk 1 (enter + leave before dwell) -> chunk 1 NEVER loads, chunk 0 UNMOUNTS!
+      const scrollEl = wrapper.find('.stv-menu-scroll').element as HTMLElement;
+      scrollEl.scrollTop = 600;
+      await wrapper.find('.stv-menu-scroll').trigger('scroll');
+
+      emitIO([
+        { isIntersecting: false, target: chunk0 },
+        { isIntersecting: true, target: chunk1 },
+      ]);
       await nextTick();
-      expect(requestedShards).toContain(1);
+      // Chunk 0 immediately unmounted its emoji nodes
+      expect(chunk0.querySelectorAll('.stv-cell-placeholder')).toHaveLength(24);
+
+      vi.advanceTimersByTime(40);
+      // Fast scroll continues past chunk 1 onto chunk 2
+      emitIO([
+        { isIntersecting: false, target: chunk1 },
+        { isIntersecting: true, target: chunk2 },
+      ]);
+      await nextTick();
+      expect(requestedShards).not.toContain(1);
+      expect(requestedShards).not.toContain(2);
+
+      // 3. Scroll settles after 140ms -> ONLY chunk 2 (still in view) mounts, chunk 1 stayed skipped!
+      vi.advanceTimersByTime(150);
+      await nextTick();
+      expect(requestedShards).not.toContain(1);
+      expect(requestedShards).toContain(2);
+      expect(chunk2.querySelectorAll('.stv-cell-placeholder')).toHaveLength(0);
     } finally {
       globalThis.IntersectionObserver = OriginalIO;
+      vi.useRealTimers();
     }
   });
 });

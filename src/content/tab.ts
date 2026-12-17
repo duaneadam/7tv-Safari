@@ -70,7 +70,7 @@ export function startTab(options: StartTabOptions = {}): TabController {
 
   const menuOpen = shallowRef<boolean>(false);
   const anchorEl = shallowRef<Element | null>(null);
-  const gifAvailable = shallowRef<boolean>(true);
+  const gifAvailable = shallowRef<boolean>(false);
   const insertError = shallowRef<string | null>(null);
 
   let insertErrorTimer: ReturnType<typeof setTimeout> | null = null;

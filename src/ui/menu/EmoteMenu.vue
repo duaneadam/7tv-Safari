@@ -13,6 +13,8 @@ import SetSidebar from './SetSidebar.vue';
 
 const MENU_WIDTH = 336;
 const DEFAULT_MENU_HEIGHT = 400;
+const FAST_SCROLL_PX_PER_SEC = 650;
+const SCROLL_SETTLE_MS = 140;
 
 const props = withDefaults(
   defineProps<{
@@ -43,6 +45,26 @@ const selectedProvider = ref<ProviderId>('7TV');
 const query = ref('');
 const activeSetId = ref<string | null>(null);
 const position = ref<MenuPosition>({ x: 8, y: 8 });
+const scrollDeferring = ref(false);
+
+let lastScrollTop = 0;
+let lastScrollTs = 0;
+let scrollSettleTimer: ReturnType<typeof setTimeout> | null = null;
+let scrollRafId: number | null = null;
+
+function resetScrollTracking(): void {
+  if (scrollSettleTimer !== null) {
+    clearTimeout(scrollSettleTimer);
+    scrollSettleTimer = null;
+  }
+  if (scrollRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(scrollRafId);
+    scrollRafId = null;
+  }
+  scrollDeferring.value = false;
+  lastScrollTop = 0;
+  lastScrollTs = 0;
+}
 
 const menuView = computed(() =>
   computeMenuView(props.searchIndex, query.value, selectedProvider.value),
@@ -188,6 +210,16 @@ function handleJumpToSet(setId: string): void {
   const sections = container.querySelectorAll<HTMLElement>('[data-set-id]');
   for (const section of sections) {
     if (section.dataset.setId === setId) {
+      scrollDeferring.value = true;
+      if (scrollSettleTimer !== null) {
+        clearTimeout(scrollSettleTimer);
+      }
+      scrollSettleTimer = setTimeout(() => {
+        scrollSettleTimer = null;
+        scrollDeferring.value = false;
+        lastScrollTs = 0;
+      }, SCROLL_SETTLE_MS);
+
       if (typeof section.scrollIntoView === 'function') {
         section.scrollIntoView({ block: 'start', behavior: 'smooth' });
       } else {
@@ -198,7 +230,7 @@ function handleJumpToSet(setId: string): void {
   }
 }
 
-function handleScroll(): void {
+function updateActiveSetFromScroll(): void {
   props.tooltip.revalidate();
   const container = scrollEl.value;
   if (container === null) {
@@ -217,6 +249,48 @@ function handleScroll(): void {
   activeSetId.value = currentId;
 }
 
+function handleScroll(): void {
+  const container = scrollEl.value;
+  if (container === null) {
+    return;
+  }
+
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const currentTop = container.scrollTop;
+  const deltaY = Math.abs(currentTop - lastScrollTop);
+  if (deltaY > 120) {
+    scrollDeferring.value = true;
+  } else if (lastScrollTs > 0) {
+    const dt = Math.max(1, now - lastScrollTs);
+    const speed = (deltaY / dt) * 1000;
+    if (speed > FAST_SCROLL_PX_PER_SEC) {
+      scrollDeferring.value = true;
+    }
+  }
+  lastScrollTop = currentTop;
+  lastScrollTs = now;
+
+  if (scrollSettleTimer !== null) {
+    clearTimeout(scrollSettleTimer);
+  }
+  scrollSettleTimer = setTimeout(() => {
+    scrollSettleTimer = null;
+    scrollDeferring.value = false;
+    lastScrollTs = 0;
+  }, SCROLL_SETTLE_MS);
+
+  if (typeof requestAnimationFrame === 'function') {
+    if (scrollRafId === null) {
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = null;
+        updateActiveSetFromScroll();
+      });
+    }
+  } else {
+    updateActiveSetFromScroll();
+  }
+}
+
 function handleRetry(provider: RemoteProvider, scope: 'GLOBAL' | 'CHANNEL'): void {
   emit('retry', provider, scope);
 }
@@ -225,6 +299,7 @@ watch(
   () => [menuView.value.activeProvider, menuView.value.query] as const,
   () => {
     props.tooltip.hide();
+    resetScrollTracking();
     if (scrollEl.value !== null) {
       scrollEl.value.scrollTop = 0;
     }
@@ -261,6 +336,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  resetScrollTracking();
   props.tooltip.hide();
   if (typeof window !== 'undefined') {
     window.removeEventListener('resize', updatePosition);
@@ -321,6 +397,7 @@ const menuStyle = computed(() => ({
             :set="set"
             :scroll-root="scrollEl"
             :initially-visible="idx < 2"
+            :defer-load="scrollDeferring"
             :emoji-version="emojiVersion"
             :get-emoji-data-url="getEmojiDataUrl"
             :request-emoji-shard="requestEmojiShard"

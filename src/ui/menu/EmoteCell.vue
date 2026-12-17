@@ -75,6 +75,7 @@ onBeforeUnmount(() => {
       v-if="visible"
       :image="emote.image"
       :alt="emote.name"
+      :thumbnail="true"
       :fallback-text="emote.insertText"
       :emoji-version="emojiVersion"
       :get-emoji-data-url="getEmojiDataUrl"

@@ -5,13 +5,15 @@ import ProviderIcon from '@/ui/ProviderIcon.vue';
 import type { TooltipController } from '@/ui/tooltip/controller';
 import EmoteCell from './EmoteCell.vue';
 
-const CHUNK_SIZE = 48;
+const CHUNK_SIZE = 24;
+const CHUNK_DWELL_MS = 60;
 
 const props = withDefaults(
   defineProps<{
     set: EmoteSet;
     scrollRoot?: HTMLElement | null;
     initiallyVisible?: boolean;
+    deferLoad?: boolean;
     emojiVersion?: number;
     getEmojiDataUrl: (glyph: string) => string | null;
     requestEmojiShard: (shard: number) => void;
@@ -20,6 +22,7 @@ const props = withDefaults(
   {
     scrollRoot: null,
     initiallyVisible: true,
+    deferLoad: false,
     emojiVersion: 0,
   },
 );
@@ -31,7 +34,10 @@ const emit = defineEmits<{
 const collapsed = ref(false);
 const visibleChunks = ref<ReadonlySet<number>>(new Set());
 const chunkElements = new Map<number, HTMLElement>();
+const intersectingChunks = new Set<number>();
+const pendingTimers = new Map<number, ReturnType<typeof setTimeout>>();
 let observer: IntersectionObserver | null = null;
+let unmounted = false;
 
 const chunks = computed(() => {
   const list: { index: number; emotes: readonly Emote[] }[] = [];
@@ -49,7 +55,67 @@ function hasIntersectionObserver(): boolean {
   return typeof IntersectionObserver !== 'undefined';
 }
 
+function clearPendingTimer(index: number): void {
+  const timer = pendingTimers.get(index);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    pendingTimers.delete(index);
+  }
+}
+
+function clearAllPendingTimers(): void {
+  for (const timer of pendingTimers.values()) {
+    clearTimeout(timer);
+  }
+  pendingTimers.clear();
+}
+
+function mountChunkNow(index: number): void {
+  if (collapsed.value || visibleChunks.value.has(index)) {
+    return;
+  }
+  const next = new Set(visibleChunks.value);
+  next.add(index);
+  visibleChunks.value = next;
+}
+
+function scheduleChunkMount(index: number): void {
+  if (collapsed.value || visibleChunks.value.has(index) || props.deferLoad) {
+    return;
+  }
+  if (pendingTimers.has(index)) {
+    return;
+  }
+  const timer = setTimeout(() => {
+    pendingTimers.delete(index);
+    if (!collapsed.value && !props.deferLoad && intersectingChunks.has(index)) {
+      mountChunkNow(index);
+    }
+  }, CHUNK_DWELL_MS);
+  pendingTimers.set(index, timer);
+}
+
+function flushIntersectingChunks(): void {
+  if (collapsed.value || props.deferLoad || intersectingChunks.size === 0) {
+    return;
+  }
+  clearAllPendingTimers();
+  let changed = false;
+  const next = new Set(visibleChunks.value);
+  for (const index of intersectingChunks) {
+    if (!next.has(index)) {
+      next.add(index);
+      changed = true;
+    }
+  }
+  if (changed) {
+    visibleChunks.value = next;
+  }
+}
+
 function initVisibleChunks(): void {
+  clearAllPendingTimers();
+  intersectingChunks.clear();
   const next = new Set<number>();
   if (!hasIntersectionObserver()) {
     for (let i = 0; i < chunks.value.length; i += 1) {
@@ -57,11 +123,13 @@ function initVisibleChunks(): void {
     }
   } else if (props.initiallyVisible && chunks.value.length > 0) {
     next.add(0);
+    intersectingChunks.add(0);
   }
   visibleChunks.value = next;
 }
 
 function disconnectObserver(): void {
+  clearAllPendingTimers();
   if (observer !== null) {
     observer.disconnect();
     observer = null;
@@ -70,40 +138,61 @@ function disconnectObserver(): void {
 
 function setupObserver(): void {
   disconnectObserver();
-  if (collapsed.value || !hasIntersectionObserver()) {
+  if (unmounted) {
+    return;
+  }
+  if (collapsed.value) {
+    intersectingChunks.clear();
+    if (visibleChunks.value.size > 0) {
+      visibleChunks.value = new Set();
+    }
+    return;
+  }
+  if (!hasIntersectionObserver()) {
     return;
   }
 
   observer = new IntersectionObserver(
     (entries) => {
-      let changed = false;
-      const next = new Set(visibleChunks.value);
+      let removed = false;
+      let next: Set<number> | null = null;
+
       for (const entry of entries) {
-        if (!entry.isIntersecting) {
-          continue;
-        }
         const rawIndex = (entry.target as HTMLElement).dataset.chunkIndex;
         const index = rawIndex !== undefined ? Number.parseInt(rawIndex, 10) : Number.NaN;
-        if (Number.isFinite(index) && !next.has(index)) {
-          next.add(index);
-          changed = true;
-          observer?.unobserve(entry.target);
+        if (!Number.isFinite(index)) {
+          continue;
+        }
+
+        if (entry.isIntersecting) {
+          intersectingChunks.add(index);
+          scheduleChunkMount(index);
+        } else {
+          // Immediately unload offscreen chunks so Safari frees decoded WebP/SVG memory
+          intersectingChunks.delete(index);
+          clearPendingTimer(index);
+          if (visibleChunks.value.has(index)) {
+            if (next === null) {
+              next = new Set(visibleChunks.value);
+            }
+            next.delete(index);
+            removed = true;
+          }
         }
       }
-      if (changed) {
+
+      if (removed && next !== null) {
         visibleChunks.value = next;
       }
     },
     {
       root: props.scrollRoot ?? null,
-      rootMargin: '200px 0px',
+      rootMargin: '80px 0px',
     },
   );
 
-  for (const [index, el] of chunkElements.entries()) {
-    if (!visibleChunks.value.has(index)) {
-      observer.observe(el);
-    }
+  for (const el of chunkElements.values()) {
+    observer.observe(el);
   }
 }
 
@@ -114,11 +203,13 @@ function setChunkRef(index: number, el: unknown): void {
   }
   if (el instanceof HTMLElement) {
     chunkElements.set(index, el);
-    if (observer && !visibleChunks.value.has(index)) {
+    if (observer) {
       observer.observe(el);
     }
   } else {
     chunkElements.delete(index);
+    intersectingChunks.delete(index);
+    clearPendingTimer(index);
   }
 }
 
@@ -129,6 +220,17 @@ function isChunkVisible(index: number): boolean {
 function toggleCollapsed(): void {
   collapsed.value = !collapsed.value;
 }
+
+watch(
+  () => props.deferLoad,
+  (deferred) => {
+    if (deferred) {
+      clearAllPendingTimers();
+    } else {
+      flushIntersectingChunks();
+    }
+  },
+);
 
 watch(
   () => [props.set.id, props.set.emotes.length] as const,
@@ -153,7 +255,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  unmounted = true;
   disconnectObserver();
+  intersectingChunks.clear();
   chunkElements.clear();
 });
 </script>

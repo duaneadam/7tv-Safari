@@ -1,5 +1,5 @@
 import type { ToExtension, TwitchEmoteWire, TwitchSetOwnerWire, TwitchSetWire } from '../shared/bridge-protocol';
-import { findAncestorInstance } from './fiber';
+import { findAncestorInstance, findApolloCacheData } from './fiber';
 
 export type ChannelSnapshot = NonNullable<Extract<ToExtension, { t: 'channel' }>['channel']>;
 
@@ -16,6 +16,8 @@ export interface ChatControllerProps {
   readonly channelID?: unknown;
   readonly channelLogin?: unknown;
   readonly channelDisplayName?: unknown;
+  readonly userID?: unknown;
+  readonly isLoggedIn?: unknown;
   readonly emoteSetsData?: unknown;
 }
 
@@ -205,11 +207,175 @@ export function readNativePickerOpen(ctrl: ChatInputControllerInstance): boolean
   return Boolean(ctrl.isShowingEmotePicker);
 }
 
-export function readGifAvailable(ctrl: ChatInputControllerInstance): boolean {
-  const config =
-    ctrl.props?.gifPickerConfig ?? ctrl.state?.gifPickerConfig ?? ctrl.gifPickerConfig;
-  if (isRecord(config) && (config.isEnabled === false || config.isAllowlisted === false)) {
+export interface ReadGifAvailableContext {
+  readonly inputCtrl: ChatInputControllerInstance | null;
+  readonly chatCtrl?: ChatControllerInstance | null;
+  readonly channelId?: string | null;
+  readonly channelLogin?: string | null;
+  readonly anchorEl?: Element | null;
+}
+
+function readString(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function resolveApolloRef(
+  cache: Record<string, unknown>,
+  value: unknown,
+  maxHops = 4,
+): unknown {
+  let current = value;
+  for (let hop = 0; hop < maxHops; hop += 1) {
+    if (!isRecord(current)) {
+      return current;
+    }
+    if (typeof current.__ref === 'string') {
+      current = cache[current.__ref];
+      continue;
+    }
+    if (current.type === 'id' && typeof current.id === 'string') {
+      current = cache[current.id];
+      continue;
+    }
+    return current;
+  }
+  return current;
+}
+
+function parseSubscriberTier(rawTier: unknown): number {
+  if (typeof rawTier === 'number' && Number.isFinite(rawTier)) {
+    return rawTier >= 1000 ? Math.floor(rawTier / 1000) : rawTier;
+  }
+  if (typeof rawTier === 'string') {
+    const trimmed = rawTier.trim();
+    if (trimmed === '2000' || trimmed === '2') return 2;
+    if (trimmed === '3000' || trimmed === '3') return 3;
+    if (trimmed === '1000' || trimmed === '1') return 1;
+  }
+  return 0;
+}
+
+function readUserId(chatCtrl: ChatControllerInstance | null | undefined): string | null {
+  if (!chatCtrl) {
+    return null;
+  }
+  if (chatCtrl.props.isLoggedIn === false) {
+    return null;
+  }
+  return readString(chatCtrl.props.userID);
+}
+
+function readApolloGifAvailable(
+  cache: Record<string, unknown>,
+  channelId: string,
+  channelLogin: string | null,
+  userId: string,
+): boolean {
+  const rootQuery = isRecord(cache.ROOT_QUERY) ? cache.ROOT_QUERY : null;
+  if (rootQuery === null) {
     return false;
   }
-  return true;
+
+  const normalizedLogin = channelLogin ? channelLogin.toLowerCase() : null;
+  let gifConfig: Record<string, unknown> | null = null;
+  for (const [key, rawVal] of Object.entries(rootQuery)) {
+    if (!key.startsWith('gifPickerConfig')) {
+      continue;
+    }
+    const matchesChannel =
+      key.includes(`"${channelId}"`) ||
+      (normalizedLogin !== null && key.toLowerCase().includes(`"${normalizedLogin}"`));
+    if (!matchesChannel) {
+      continue;
+    }
+    const resolved = resolveApolloRef(cache, rawVal);
+    if (isRecord(resolved)) {
+      gifConfig = resolved;
+      break;
+    }
+  }
+
+  if (gifConfig === null || gifConfig.isEnabled !== true || gifConfig.isAllowlisted !== true) {
+    return false;
+  }
+
+  if (userId === channelId) {
+    return true;
+  }
+
+  const userCandidates: unknown[] = [];
+  if (cache[`User:${channelId}`] !== undefined) {
+    userCandidates.push(cache[`User:${channelId}`]);
+  }
+  for (const [key, rawVal] of Object.entries(rootQuery)) {
+    if (!key.startsWith('user(')) {
+      continue;
+    }
+    const matchesChannel =
+      key.includes(`"${channelId}"`) ||
+      (normalizedLogin !== null && key.toLowerCase().includes(`"${normalizedLogin}"`));
+    if (!matchesChannel) {
+      continue;
+    }
+    userCandidates.push(resolveApolloRef(cache, rawVal));
+  }
+
+  for (const candidate of userCandidates) {
+    const userObj = resolveApolloRef(cache, candidate);
+    if (!isRecord(userObj)) {
+      continue;
+    }
+    const selfObj = resolveApolloRef(cache, userObj.self);
+    if (!isRecord(selfObj)) {
+      continue;
+    }
+    const benefitObj = resolveApolloRef(cache, selfObj.subscriptionBenefit);
+    if (!isRecord(benefitObj)) {
+      continue;
+    }
+    if (parseSubscriberTier(benefitObj.tier) >= 2) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function readGifAvailable(context: ReadGifAvailableContext): boolean {
+  const { inputCtrl, chatCtrl, channelId, channelLogin, anchorEl } = context;
+  if (inputCtrl === null) {
+    return false;
+  }
+
+  const userId = readUserId(chatCtrl);
+  if (chatCtrl && userId === null) {
+    return false;
+  }
+
+  const directConfig =
+    inputCtrl.props?.gifPickerConfig ?? inputCtrl.state?.gifPickerConfig ?? inputCtrl.gifPickerConfig;
+  if (isRecord(directConfig)) {
+    if (directConfig.isEnabled !== true || directConfig.isAllowlisted !== true) {
+      return false;
+    }
+    if ('subscriberTier' in directConfig) {
+      return parseSubscriberTier(directConfig.subscriberTier) >= 2;
+    }
+    return true;
+  }
+
+  if (!channelId || !anchorEl || !userId) {
+    return false;
+  }
+
+  const cache = findApolloCacheData(anchorEl);
+  if (cache === null) {
+    return false;
+  }
+
+  return readApolloGifAvailable(cache, channelId, channelLogin ?? null, userId);
 }

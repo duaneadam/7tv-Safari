@@ -143,7 +143,13 @@ export function startMainWorldBridge(options: MainWorldBridgeOptions = {}): Brid
       post({ t: 'native-picker', open: pickerOpen });
     }
 
-    const gifAvailable = inputCtrl ? readGifAvailable(inputCtrl) : true;
+    const gifAvailable = readGifAvailable({
+      inputCtrl,
+      chatCtrl,
+      channelId: lastChannel?.id ?? null,
+      channelLogin: lastChannel?.login ?? null,
+      anchorEl: inputAnchor ?? chatAnchor,
+    });
     if (lastGifAvailable !== gifAvailable) {
       lastGifAvailable = gifAvailable;
       post({ t: 'gif-availability', available: gifAvailable });
@@ -172,7 +178,13 @@ export function startMainWorldBridge(options: MainWorldBridgeOptions = {}): Brid
     lastPickerOpen = pickerOpen;
     post({ t: 'native-picker', open: pickerOpen });
 
-    const gifAvailable = inputCtrl ? readGifAvailable(inputCtrl) : true;
+    const gifAvailable = readGifAvailable({
+      inputCtrl,
+      chatCtrl,
+      channelId: channel?.id ?? null,
+      channelLogin: channel?.login ?? null,
+      anchorEl: inputAnchor ?? chatAnchor,
+    });
     lastGifAvailable = gifAvailable;
     post({ t: 'gif-availability', available: gifAvailable });
   }

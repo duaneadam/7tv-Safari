@@ -32,6 +32,8 @@ function makeChatController(overrides?: {
   channelID?: string;
   channelLogin?: string;
   channelDisplayName?: string;
+  userID?: string;
+  isLoggedIn?: boolean;
   authToken?: string;
   emoteSetsData?: unknown;
 }): ChatControllerInstance {
@@ -42,6 +44,8 @@ function makeChatController(overrides?: {
       channelID: overrides?.channelID ?? '22484632',
       channelLogin: overrides?.channelLogin ?? 'forsen',
       channelDisplayName: overrides?.channelDisplayName ?? 'forsen',
+      userID: 'userID' in (overrides ?? {}) ? overrides?.userID : '9999',
+      isLoggedIn: 'isLoggedIn' in (overrides ?? {}) ? overrides?.isLoggedIn : true,
       authToken: overrides?.authToken ?? 'oauth:SUPER_SECRET_TOKEN',
       emoteSetsData: overrides?.emoteSetsData ?? {
         loading: false,
@@ -97,7 +101,7 @@ function makeChatInputController(initialDraft = '') {
     closeBitsCard,
     props: {
       isShowingEmotePicker: false,
-      gifPickerConfig: { isEnabled: true },
+      gifPickerConfig: { isEnabled: true, isAllowlisted: true, subscriberTier: '2000' },
       closeEmotePicker: propsCloseEmotePicker,
       clearMenus,
     },
@@ -198,23 +202,211 @@ describe('main-world reader', () => {
     expect(readTwitchSets(chatCtrl)).toBeNull();
   });
 
-  it('reads ChatInputController picker state and gif availability', () => {
+  it('reads ChatInputController picker state and direct gifPickerConfig eligibility', () => {
     const inputEl = document.createElement('div');
     inputEl.className = 'chat-input';
     const { ctrl } = makeChatInputController();
+    const chatCtrl = makeChatController();
     attachFiber(inputEl, { stateNode: inputEl, return: { stateNode: ctrl, return: null } });
 
     const found = findChatInputController(inputEl);
     expect(found).toBe(ctrl);
     expect(readNativePickerOpen(found!)).toBe(false);
-    expect(readGifAvailable(found!)).toBe(true);
+    expect(readGifAvailable({ inputCtrl: found!, chatCtrl, channelId: '22484632', anchorEl: inputEl })).toBe(true);
 
     (ctrl.props as { isShowingEmotePicker: boolean }).isShowingEmotePicker = true;
-    (ctrl.props as { gifPickerConfig: { isEnabled: boolean } }).gifPickerConfig = {
+    (ctrl.props as { gifPickerConfig: Record<string, unknown> }).gifPickerConfig = {
       isEnabled: false,
+      isAllowlisted: true,
+      subscriberTier: '2000',
     };
     expect(readNativePickerOpen(found!)).toBe(true);
-    expect(readGifAvailable(found!)).toBe(false);
+    expect(readGifAvailable({ inputCtrl: found!, chatCtrl, channelId: '22484632', anchorEl: inputEl })).toBe(false);
+
+    // Tier 1 sub is not eligible
+    (ctrl.props as { gifPickerConfig: Record<string, unknown> }).gifPickerConfig = {
+      isEnabled: true,
+      isAllowlisted: true,
+      subscriberTier: '1000',
+    };
+    expect(readGifAvailable({ inputCtrl: found!, chatCtrl, channelId: '22484632', anchorEl: inputEl })).toBe(false);
+  });
+
+  it('checks Twitch Apollo InMemoryCache fail-closed for login, allowlist, enabled, and Tier 2+ or broadcaster', () => {
+    const makeInputWithCache = (cacheData: Record<string, unknown> | null) => {
+      const inputEl = document.createElement('div');
+      inputEl.className = 'chat-input';
+      const { ctrl } = makeChatInputController();
+      delete (ctrl.props as Record<string, unknown>).gifPickerConfig;
+      const apolloFiber: ReactFiber | null = cacheData
+        ? {
+            memoizedProps: {
+              value: {
+                client: {
+                  cache: {
+                    data: { data: cacheData },
+                  },
+                },
+              },
+            },
+            return: null,
+          }
+        : null;
+      attachFiber(inputEl, {
+        stateNode: inputEl,
+        return: { stateNode: ctrl, return: apolloFiber },
+      });
+      return { inputEl, ctrl };
+    };
+
+    const fullEligibleCache = {
+      ROOT_QUERY: {
+        'gifPickerConfig({"channelID":"22484632"})': {
+          isEnabled: true,
+          isAllowlisted: true,
+        },
+      },
+      'User:22484632': {
+        id: '22484632',
+        self: {
+          subscriptionBenefit: { __ref: 'SubBenefit:1' },
+        },
+      },
+      'SubBenefit:1': {
+        tier: '2000',
+      },
+    };
+
+    // 1. Logged out -> false even when Apollo cache has config + tier
+    {
+      const { inputEl, ctrl } = makeInputWithCache(fullEligibleCache);
+      const loggedOutCtrl = makeChatController({ userID: '', isLoggedIn: false });
+      expect(
+        readGifAvailable({
+          inputCtrl: ctrl,
+          chatCtrl: loggedOutCtrl,
+          channelId: '22484632',
+          channelLogin: 'forsen',
+          anchorEl: inputEl,
+        }),
+      ).toBe(false);
+    }
+
+    // 2. Logged in, Tier 1 ("1000") -> false
+    {
+      const { inputEl, ctrl } = makeInputWithCache({
+        ...fullEligibleCache,
+        'SubBenefit:1': { tier: '1000' },
+      });
+      const chatCtrl = makeChatController({ userID: '9999', isLoggedIn: true });
+      expect(
+        readGifAvailable({
+          inputCtrl: ctrl,
+          chatCtrl,
+          channelId: '22484632',
+          channelLogin: 'forsen',
+          anchorEl: inputEl,
+        }),
+      ).toBe(false);
+    }
+
+    // 3. Logged in, Tier 2, channel isEnabled: false -> false
+    {
+      const { inputEl, ctrl } = makeInputWithCache({
+        ...fullEligibleCache,
+        ROOT_QUERY: {
+          'gifPickerConfig({"channelID":"22484632"})': {
+            isEnabled: false,
+            isAllowlisted: true,
+          },
+        },
+      });
+      const chatCtrl = makeChatController({ userID: '9999', isLoggedIn: true });
+      expect(
+        readGifAvailable({
+          inputCtrl: ctrl,
+          chatCtrl,
+          channelId: '22484632',
+          channelLogin: 'forsen',
+          anchorEl: inputEl,
+        }),
+      ).toBe(false);
+    }
+
+    // 4. Logged in, Tier 2, channel isAllowlisted: false -> false
+    {
+      const { inputEl, ctrl } = makeInputWithCache({
+        ...fullEligibleCache,
+        ROOT_QUERY: {
+          'gifPickerConfig({"channelID":"22484632"})': {
+            isEnabled: true,
+            isAllowlisted: false,
+          },
+        },
+      });
+      const chatCtrl = makeChatController({ userID: '9999', isLoggedIn: true });
+      expect(
+        readGifAvailable({
+          inputCtrl: ctrl,
+          chatCtrl,
+          channelId: '22484632',
+          channelLogin: 'forsen',
+          anchorEl: inputEl,
+        }),
+      ).toBe(false);
+    }
+
+    // 5. Logged in, Tier 2 ("2000"), isEnabled + isAllowlisted -> true
+    {
+      const { inputEl, ctrl } = makeInputWithCache(fullEligibleCache);
+      const chatCtrl = makeChatController({ userID: '9999', isLoggedIn: true });
+      expect(
+        readGifAvailable({
+          inputCtrl: ctrl,
+          chatCtrl,
+          channelId: '22484632',
+          channelLogin: 'forsen',
+          anchorEl: inputEl,
+        }),
+      ).toBe(true);
+    }
+
+    // 6. Broadcaster (userID === channelID), no subscriptionBenefit, isEnabled + isAllowlisted -> true
+    {
+      const { inputEl, ctrl } = makeInputWithCache({
+        ROOT_QUERY: {
+          'gifPickerConfig({"channelID":"22484632"})': {
+            isEnabled: true,
+            isAllowlisted: true,
+          },
+        },
+      });
+      const broadcasterCtrl = makeChatController({ userID: '22484632', isLoggedIn: true });
+      expect(
+        readGifAvailable({
+          inputCtrl: ctrl,
+          chatCtrl: broadcasterCtrl,
+          channelId: '22484632',
+          channelLogin: 'forsen',
+          anchorEl: inputEl,
+        }),
+      ).toBe(true);
+    }
+
+    // 7. Missing Apollo cache -> false (fail-closed)
+    {
+      const { inputEl, ctrl } = makeInputWithCache(null);
+      const chatCtrl = makeChatController({ userID: '9999', isLoggedIn: true });
+      expect(
+        readGifAvailable({
+          inputCtrl: ctrl,
+          chatCtrl,
+          channelId: '22484632',
+          channelLogin: 'forsen',
+          anchorEl: inputEl,
+        }),
+      ).toBe(false);
+    }
   });
 });
 

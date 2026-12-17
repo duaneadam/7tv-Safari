@@ -13,17 +13,20 @@ const props = withDefaults(
     getEmojiDataUrl: (glyph: string) => string | null;
     requestEmojiShard: (shard: number) => void;
     previewMode?: boolean;
+    thumbnail?: boolean;
     fallbackText?: string;
     eager?: boolean;
   }>(),
   {
     emojiVersion: 0,
     previewMode: false,
+    thumbnail: false,
     fallbackText: undefined,
     eager: false,
   },
 );
 
+const imgEl = ref<HTMLImageElement | null>(null);
 const previewUpgraded = ref(false);
 let upgradeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -78,6 +81,12 @@ watch(
 
 onBeforeUnmount(() => {
   clearUpgradeTimer();
+  const img = imgEl.value;
+  if (img !== null) {
+    // Abort any in-flight request and release WebKit decoded frame buffers immediately
+    img.srcset = '';
+    img.src = '';
+  }
 });
 
 const rasterSrc = computed(() => {
@@ -93,7 +102,8 @@ const rasterSrc = computed(() => {
 });
 
 const rasterSrcset = computed(() => {
-  if (props.image.kind !== 'raster' || props.previewMode) {
+  // Menu thumbnails stay on 1x to avoid 4x-16x animated WebP decoded-frame memory on Retina Safari
+  if (props.image.kind !== 'raster' || props.previewMode || props.thumbnail) {
     return undefined;
   }
   const value = buildSrcset(props.image.sources);
@@ -122,6 +132,7 @@ const emojiFallback = computed(() => {
 <template>
   <img
     v-if="image.kind === 'raster'"
+    ref="imgEl"
     class="stv-emote-img"
     :src="rasterSrc"
     :srcset="rasterSrcset"
@@ -129,11 +140,13 @@ const emojiFallback = computed(() => {
     :width="image.width ?? undefined"
     :height="image.height ?? undefined"
     :loading="eager || previewMode ? 'eager' : 'lazy'"
+    :fetchpriority="thumbnail ? 'low' : undefined"
     decoding="async"
     draggable="false"
   />
   <img
     v-else-if="emojiDataUrl !== null"
+    ref="imgEl"
     class="stv-emote-img stv-emoji-img"
     :src="emojiDataUrl"
     :alt="alt"
