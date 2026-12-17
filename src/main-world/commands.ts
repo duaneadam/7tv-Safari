@@ -59,10 +59,10 @@ export function executeCommand(
 
         try {
           showPicker('GIFS');
+          return { ok: true };
         } catch {
-          showPicker();
+          return { ok: false, reason: 'picker-not-found' };
         }
-        return { ok: true };
       }
 
       case 'close-native-menus': {

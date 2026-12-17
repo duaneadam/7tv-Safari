@@ -189,4 +189,34 @@ describe('Tab composition root lifecycle', () => {
     expect(document.getElementById('stv-safari-page-style')).toBeNull();
     expect(document.querySelector('[data-a-target="chat-message-text"]')?.textContent).toBe('after remount lmao');
   });
+
+  it('fails open and keeps native emote button untouched if main-world bridge never responds', async () => {
+    const happyWindow = window as unknown as { happyDOM?: { setURL(url: string): void } };
+    happyWindow.happyDOM?.setURL('https://www.twitch.tv/gorgc');
+
+    document.body.innerHTML = `
+      <div class="chat-room__content">
+        <div class="chat-input">
+          <div style="position:relative;display:inline-block">
+            <button data-a-target="emote-picker-button" type="button">Native</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const callRpc: RpcCaller = async <K extends RpcRequest['op']>(): Promise<RpcResponse<RpcResult[K]>> => ({
+      ok: true,
+      data: [] as unknown as RpcResult[K],
+    });
+
+    const tab = startTab({ callRpc });
+    await flush();
+    await nextTick();
+
+    const nativeBtn = document.querySelector<HTMLButtonElement>('button[data-a-target="emote-picker-button"]')!;
+    expect(nativeBtn.hasAttribute('data-stv-replaced')).toBe(false);
+    expect(document.querySelector('button.stv-picker-btn')).toBeNull();
+
+    tab.stop();
+  });
 });

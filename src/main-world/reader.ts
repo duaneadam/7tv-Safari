@@ -208,7 +208,7 @@ export function readNativePickerOpen(ctrl: ChatInputControllerInstance): boolean
 export function readGifAvailable(ctrl: ChatInputControllerInstance): boolean {
   const config =
     ctrl.props?.gifPickerConfig ?? ctrl.state?.gifPickerConfig ?? ctrl.gifPickerConfig;
-  if (isRecord(config) && config.isEnabled === false) {
+  if (isRecord(config) && (config.isEnabled === false || config.isAllowlisted === false)) {
     return false;
   }
   return true;

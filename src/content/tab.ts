@@ -87,10 +87,37 @@ export function startTab(options: StartTabOptions = {}): TabController {
 
   let pickerButtonHandle: PickerButtonHandle | null = null;
   let pickerButtonAbort: AbortController | null = null;
+  let pendingNativeButton: HTMLButtonElement | null = null;
+  let bridgeReady = false;
 
   let chatDecorator: ChatDecorator | null = null;
   let chatHoverAbort: AbortController | null = null;
   let activeChatInputEl: HTMLElement | null = null;
+
+  function reconcilePickerButton(): void {
+    if (!bridgeReady || pendingNativeButton === null || !pendingNativeButton.isConnected) {
+      setMenuOpen(false);
+      teardownPickerButton();
+      return;
+    }
+    if (pickerButtonHandle !== null) {
+      return;
+    }
+    const btnAbort = new AbortController();
+    pickerButtonAbort = btnAbort;
+    const handle = mountPickerButton(pendingNativeButton, {
+      onToggle: () => setMenuOpen(!menuOpen.value),
+      isOpen: () => menuOpen.value,
+      signal: btnAbort.signal,
+    });
+    pickerButtonHandle = handle;
+    if (handle !== null) {
+      handle.setExpanded(menuOpen.value);
+      if (activeChatInputEl === null) {
+        anchorEl.value = handle.buttonEl;
+      }
+    }
+  }
 
   function setMenuOpen(next: boolean): void {
     if (menuOpen.value === next) {
@@ -111,6 +138,8 @@ export function startTab(options: StartTabOptions = {}): TabController {
       onChannel(channel) {
         setMenuOpen(false);
         tooltip.hide();
+        bridgeReady = channel !== null;
+        reconcilePickerButton();
         void loader.setChannel(channel, tabSignal);
       },
       onTwitchSets(channelId, sets) {
@@ -160,7 +189,16 @@ export function startTab(options: StartTabOptions = {}): TabController {
     },
     onOpenGifs: () => {
       setMenuOpen(false);
-      void bridge.sendCommand({ k: 'open-gifs' }).catch(() => {});
+      void bridge
+        .sendCommand({ k: 'open-gifs' })
+        .then((res) => {
+          if (!res.ok) {
+            showInsertError("Couldn't open Twitch GIFs.");
+          }
+        })
+        .catch(() => {
+          showInsertError("Couldn't open Twitch GIFs.");
+        });
     },
     onClose: () => {
       setMenuOpen(false);
@@ -238,22 +276,11 @@ export function startTab(options: StartTabOptions = {}): TabController {
       emoteButton: {
         onReady(nativeBtn) {
           teardownPickerButton();
-          const btnAbort = new AbortController();
-          pickerButtonAbort = btnAbort;
-          const handle = mountPickerButton(nativeBtn, {
-            onToggle: () => setMenuOpen(!menuOpen.value),
-            isOpen: () => menuOpen.value,
-            signal: btnAbort.signal,
-          });
-          pickerButtonHandle = handle;
-          if (handle !== null) {
-            handle.setExpanded(menuOpen.value);
-            if (activeChatInputEl === null) {
-              anchorEl.value = handle.buttonEl;
-            }
-          }
+          pendingNativeButton = nativeBtn;
+          reconcilePickerButton();
         },
         onGone() {
+          pendingNativeButton = null;
           setMenuOpen(false);
           teardownPickerButton();
         },
