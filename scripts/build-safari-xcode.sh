@@ -11,8 +11,8 @@ rm -rf "$OUT_DIR"
 
 xcrun safari-web-extension-converter "$ROOT_DIR/.output/safari-mv3" \
   --project-location "$OUT_DIR" \
-  --app-name "7TV for Safari" \
-  --bundle-identifier "app.7tv.safari" \
+  --app-name "SevenTVSafari" \
+  --bundle-identifier "app.seventv.SevenTVSafari" \
   --macos-only \
   --no-open \
   --no-prompt \
