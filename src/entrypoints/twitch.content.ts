@@ -10,5 +10,6 @@ export default defineContentScript({
       controller.abort();
     });
     startTab({ signal: controller.signal });
+    void injectScript('/twitch-bridge.js', { keepInDom: false }).catch(() => {});
   },
 });

@@ -25,24 +25,36 @@ if ('scripts' in bg || 'page' in bg) {
 }
 
 const contentScripts = Array.isArray(manifest.content_scripts) ? manifest.content_scripts : [];
-if (contentScripts.length < 2) {
-  errors.push(`Expected at least 2 content scripts (isolated + MAIN), got ${contentScripts.length}`);
+if (contentScripts.length !== 1) {
+  errors.push(`Expected 1 isolated content script, got ${contentScripts.length}`);
 }
 
-let hasMainWorld = false;
-let hasIsolatedWorld = false;
 for (const cs of contentScripts) {
   for (const pattern of cs.matches ?? []) {
     if (pattern !== '*://*.twitch.tv/*') {
       errors.push(`Disallowed content_script match pattern: ${pattern}`);
     }
   }
-  if (cs.world === 'MAIN') hasMainWorld = true;
-  else hasIsolatedWorld = true;
+  if ('world' in cs) {
+    errors.push('Manifest content_scripts must not use unsupported Safari key "world"');
+  }
 }
 
-if (!hasMainWorld) errors.push('Missing MAIN world content script in manifest');
-if (!hasIsolatedWorld) errors.push('Missing isolated world content script in manifest');
+const war = Array.isArray(manifest.web_accessible_resources) ? manifest.web_accessible_resources : [];
+const hasBridgeWar = war.some(
+  (entry) =>
+    Array.isArray(entry.resources) &&
+    entry.resources.includes('twitch-bridge.js') &&
+    Array.isArray(entry.matches) &&
+    entry.matches.length === 1 &&
+    entry.matches[0] === '*://*.twitch.tv/*',
+);
+if (!hasBridgeWar) {
+  errors.push('Missing web_accessible_resources entry for twitch-bridge.js scoped to *://*.twitch.tv/*');
+}
+if (!existsSync(resolve(outputDir, 'twitch-bridge.js'))) {
+  errors.push('Missing built twitch-bridge.js in output directory');
+}
 
 const disallowedPerms = ['tabs', 'cookies', 'storage', 'webRequest', 'scripting', 'history'];
 for (const perm of manifest.permissions ?? []) {

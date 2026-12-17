@@ -19,6 +19,12 @@ export default defineConfig({
       'https://api.betterttv.net/*',
       'https://api.frankerfacez.com/*',
     ],
+    web_accessible_resources: [
+      {
+        resources: ['twitch-bridge.js'],
+        matches: ['*://*.twitch.tv/*'],
+      },
+    ],
     browser_specific_settings: {
       safari: {
         strict_min_version: '18.0',
