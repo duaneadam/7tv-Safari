@@ -58,6 +58,24 @@ The Mac app icon is original and needs no change. The description may still say 
 
 ## Upload a build
 
+### Option 1: GitHub Actions with an App Store Connect API key
+
+You can archive, cloud-sign, and upload to App Store Connect from GitHub Actions without exporting `.p12` certificates.
+
+1. In [Apple Developer Identifiers](https://developer.apple.com/account/resources/identifiers/list), register two macOS App IDs once:
+   - `me.duaneadam.7tvSafari`
+   - `me.duaneadam.7tvSafari.Extension`
+2. In **App Store Connect > Users and Access > Integrations > App Store Connect API**, generate a Team Key with the **Admin** role (or **App Manager** if the App IDs are already registered). Download the `.p8` file once and note the **Key ID** and **Issuer ID**.
+3. In your GitHub repository under **Settings > Secrets and variables > Actions**, add four repository secrets:
+   - `APPLE_TEAM_ID`: your 10-character Apple Developer Team ID from [Membership Details](https://developer.apple.com/account#MembershipDetailsCard)
+   - `ASC_KEY_ID`: the Key ID of the App Store Connect API key
+   - `ASC_ISSUER_ID`: the Issuer ID shown at the top of the Integrations page
+   - `ASC_KEY_P8`: the full contents of the downloaded `AuthKey_<KeyID>.p8` file (including the `BEGIN PRIVATE KEY` and `END PRIVATE KEY` lines)
+4. Open the **Actions** tab in GitHub, select **Release macOS to App Store Connect**, and click **Run workflow**. Leave `build_number` empty to use `github.run_number` automatically.
+5. Wait for App Store Connect to finish processing the uploaded build.
+
+### Option 2: local build and Transporter
+
 1. Build, sign, export, and verify the package.
 
 	```bash

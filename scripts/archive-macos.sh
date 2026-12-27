@@ -3,13 +3,15 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'USAGE'
-Usage: scripts/archive-macos.sh --mode unsigned|appstore|direct [--skip-notarize]
+Usage: scripts/archive-macos.sh --mode unsigned|appstore|appstore-upload|direct [--skip-notarize]
 
-  unsigned        Ad hoc signed Release .app for CI and local checks. Needs no Apple account.
-  appstore        Signed .pkg to upload to App Store Connect.
-  direct          Developer ID signed, notarized, and stapled .dmg.
-                  Needs NOTARY_PROFILE, a profile saved with 'xcrun notarytool store-credentials'.
-  --skip-notarize Skip notarytool submit and stapler in direct mode for local DMG checks.
+  unsigned         Ad hoc signed Release .app for CI and local checks. Needs no Apple account.
+  appstore         Signed .pkg to upload to App Store Connect.
+  appstore-upload  CI cloud-signed archive and direct upload to App Store Connect.
+                   Needs ASC_KEY_PATH, ASC_KEY_ID, ASC_ISSUER_ID, and APPLE_TEAM_ID (or Local.xcconfig).
+  direct           Developer ID signed, notarized, and stapled .dmg.
+                   Needs NOTARY_PROFILE, a profile saved with 'xcrun notarytool store-credentials'.
+  --skip-notarize  Skip notarytool submit and stapler in direct mode for local DMG checks.
 
 appstore and direct need macos/Config/Local.xcconfig.
 USAGE
@@ -36,6 +38,19 @@ done
 case $mode in
   unsigned | appstore)
     [[ $skip_notarize -eq 0 ]] || usage
+    ;;
+  appstore-upload)
+    [[ $skip_notarize -eq 0 ]] || usage
+    for var in ASC_KEY_PATH ASC_KEY_ID ASC_ISSUER_ID; do
+      if [[ -z ${!var:-} ]]; then
+        echo "error: set $var for --mode appstore-upload." >&2
+        exit 1
+      fi
+    done
+    if [[ ! -f $ASC_KEY_PATH ]]; then
+      echo "error: ASC_KEY_PATH does not exist: $ASC_KEY_PATH" >&2
+      exit 1
+    fi
     ;;
   direct)
     if [[ $skip_notarize -eq 0 && -z ${NOTARY_PROFILE:-} ]]; then
@@ -82,12 +97,26 @@ export_archive() {
     -exportOptionsPlist "$1"
 }
 
+resolve_team_id() {
+  if [[ -n ${APPLE_TEAM_ID:-} ]]; then
+    printf '%s' "$APPLE_TEAM_ID"
+    return
+  fi
+  local settings
+  settings=$(xcodebuild -showBuildSettings "${xcode_args[@]}" 2>/dev/null)
+  sed -n 's/^ *DEVELOPMENT_TEAM = //p' <<<"$settings" | head -1
+}
+
 require_signing_team() {
   local settings team
   settings=$(xcodebuild -showBuildSettings "${xcode_args[@]}" 2>/dev/null)
-  team=$(sed -n 's/^ *DEVELOPMENT_TEAM = //p' <<<"$settings" | head -1)
-  if [[ -z $team || $team == XXXXXXXXXX || $team == YOUR_APPLE_TEAM_ID ]] || grep -qE '^ *CODE_SIGN_IDENTITY = -$' <<<"$settings"; then
-    echo "error: no signing team. Copy macos/Config/Local.xcconfig.example to macos/Config/Local.xcconfig and set your team ID." >&2
+  team=$(resolve_team_id)
+  if [[ -z $team || $team == XXXXXXXXXX || $team == YOUR_APPLE_TEAM_ID ]]; then
+    echo "error: no signing team. Set APPLE_TEAM_ID or configure DEVELOPMENT_TEAM in macos/Config/Local.xcconfig." >&2
+    exit 1
+  fi
+  if [[ $mode != appstore-upload ]] && grep -qE '^ *CODE_SIGN_IDENTITY = -$' <<<"$settings"; then
+    echo "error: CODE_SIGN_IDENTITY is still ad hoc (-). Copy macos/Config/Local.xcconfig.example to macos/Config/Local.xcconfig." >&2
     exit 1
   fi
 }
@@ -120,6 +149,24 @@ case $mode in
     run_pkg_script verify:macos "$(find "$out/expanded" -type d -name "$name.app" -print -quit)"
     rm -rf "$out/expanded"
     echo "Built $pkg. Upload it with Transporter or Xcode's Organizer."
+    ;;
+
+  appstore-upload)
+    team=$(resolve_team_id)
+    archive_app CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- PROVISIONING_PROFILE_SPECIFIER= DEVELOPMENT_TEAM="$team"
+    run_pkg_script verify:macos "$archive/Products/Applications/$name.app"
+    export_plist=$out/ExportOptions-Upload.plist
+    cp macos/ExportOptions-AppStore.plist "$export_plist"
+    plutil -replace destination -string upload "$export_plist"
+    plutil -replace teamID -string "$team" "$export_plist"
+    xcodebuild -exportArchive -allowProvisioningUpdates \
+      -archivePath "$archive" \
+      -exportPath "$out/export" \
+      -exportOptionsPlist "$export_plist" \
+      -authenticationKeyPath "$ASC_KEY_PATH" \
+      -authenticationKeyID "$ASC_KEY_ID" \
+      -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+    echo "Uploaded $name to App Store Connect."
     ;;
 
   direct)
