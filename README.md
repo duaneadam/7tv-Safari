@@ -20,24 +20,43 @@ Twitch live chat only (`*://*.twitch.tv/*`). Intentionally excluded: onboarding,
 
 ## Build and install on macOS Safari
 
+You need macOS 13 or later, Safari 18 or later, Xcode, pnpm, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
 ```bash
+brew install xcodegen
 pnpm install
-pnpm typecheck
-pnpm test
-pnpm build:safari
-pnpm build:xcode
+pnpm build:macos
+open build/macos/unsigned/SevenTVSafari.app
 ```
 
-`pnpm build:xcode` builds `.output/safari-mv3`, validates the manifest with `scripts/verify-manifest.mjs`, and runs `xcrun safari-web-extension-converter` to generate the macOS Safari Xcode project in `safari-xcode/`.
+`pnpm build:macos` needs no Apple account. It builds the web extension, generates the Xcode project, archives a Release build with an ad hoc signature, and verifies the result.
 
-1. Open `safari-xcode/SevenTVSafari/SevenTVSafari.xcodeproj` in Xcode (or build with `xcodebuild`).
-2. Sign with your Apple Developer team, or enable **Allow Unsigned Extensions** under **Safari > Develop** (requires **Show features for web developers** in Safari Settings > Advanced).
-3. Run `SevenTVSafari.app` once.
-4. Enable **7TV for Safari** under **Safari > Settings > Extensions** and grant access to `twitch.tv`.
+1. In **Safari > Settings > Advanced**, select **Show features for web developers**.
+2. In **Safari > Settings > Developer**, select **Allow unsigned extensions**. Safari clears this setting when it quits.
+3. In the app, click **Open Safari Extension Settings**, then turn on **7TV for Safari**.
+4. Open a Twitch channel and allow the extension on `twitch.tv`.
+
+If you built an earlier version from `safari-xcode/`, delete that app first. It has a different bundle ID, so Safari lists both.
+
+### Work in Xcode
+
+`pnpm build:xcode` generates `macos/SevenTVSafari.xcodeproj` from `macos/project.yml`. Git ignores the project, so edit `project.yml` instead. The bundle IDs, name, and version are in `macos/Config/Shared.xcconfig`.
+
+After you change the web extension, run `pnpm build:safari` before you build in Xcode.
+
+To sign with your own team, copy `macos/Config/Local.xcconfig.example` to `macos/Config/Local.xcconfig` and set your team ID.
+
+### Release
+
+See [Release 7TV for Safari on macOS](docs/app-store-submission.md) for the Mac App Store and notarized DMG steps, and [PRIVACY.md](PRIVACY.md) for the privacy policy.
 
 ### Other scripts
 
 ```bash
+pnpm typecheck     # Type-check the TypeScript and Vue code
+pnpm test          # Run the unit and DOM tests
+pnpm verify:macos  # Check the app in build/macos/unsigned, or pass a path to another .app
+pnpm build:icon    # Redraw the Mac app icon
 pnpm test:e2e      # Playwright WebKit E2E verification against built extension bundle
 pnpm build:emoji   # Rebuild category-sharded emoji SVGs from upstream SevenTV/Extension
 ```
@@ -49,7 +68,7 @@ pnpm build:emoji   # Rebuild category-sharded emoji SVGs from upstream SevenTV/E
 - **[FrankerFaceZ](https://www.frankerfacez.com)** (Dan Salvato, SirStendec, and FFZ contributors): Public FFZ emote API and logo.
 - **[BetterTTV](https://betterttv.com)** (NightDev, LLC): Public BTTV emote API and logo.
 - **[Twitch](https://www.twitch.tv)** (Twitch Interactive, Inc.): Native Twitch emotes and built-in Giphy integration.
-- **[WXT](https://wxt.dev)** (Aaron Kowalski / aklinker1 and contributors) and **[Vue 3](https://vuejs.org)** (Evan You and contributors): Web Extension and UI frameworks.
+- **[WXT](https://wxt.dev)** (Aaron Klinker / aklinker1 and contributors) and **[Vue 3](https://vuejs.org)** (Evan You and contributors): Web Extension and UI frameworks.
 
 ## License
 
