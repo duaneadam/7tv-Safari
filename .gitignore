@@ -2,6 +2,10 @@ node_modules/
 .output/
 .wxt/
 safari-xcode/
+build/
+DerivedData/
+macos/*.xcodeproj/
+macos/Config/Local.xcconfig
 test-results/
 playwright-report/
 .playwright-cli/

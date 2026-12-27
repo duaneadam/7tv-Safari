@@ -1,11 +1,15 @@
 import { defineConfig } from 'wxt';
+import { readXcconfig } from './scripts/xcconfig';
+
+const xcconfig = readXcconfig();
 
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-vue'],
   manifestVersion: 3,
   manifest: {
-    name: '7TV for Safari',
+    name: xcconfig('APP_DISPLAY_NAME'),
+    version: xcconfig('MARKETING_VERSION'),
     description: '7TV, FFZ, BTTV, Twitch, and Emoji emotes for Twitch on Safari',
     icons: {
       16: 'icon/icon-16.png',

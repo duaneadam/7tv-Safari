@@ -1,0 +1,20 @@
+APP_BUNDLE_ID = me.duaneadam.7tvSafari
+EXTENSION_BUNDLE_ID = $(APP_BUNDLE_ID).Extension
+
+APP_DISPLAY_NAME = 7TV for Safari
+
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+APP_CATEGORY = public.app-category.utilities
+MACOSX_DEPLOYMENT_TARGET = 13.0
+
+SDKROOT = macosx
+ARCHS = arm64 x86_64
+ENABLE_HARDENED_RUNTIME = YES
+
+// Ad hoc signing, so the project builds without a developer team.
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+
+#include? "Local.xcconfig"

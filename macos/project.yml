@@ -1,0 +1,75 @@
+name: SevenTVSafari
+
+options:
+  createIntermediateGroups: true
+
+configFiles:
+  Debug: Config/Shared.xcconfig
+  Release: Config/Shared.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_ENTITLEMENTS: Config/Sandbox.entitlements
+    OTHER_SWIFT_FLAGS: $(inherited) -file-prefix-map $(SRCROOT)/..=.
+
+targets:
+  SevenTVSafari:
+    type: application
+    platform: macOS
+    sources:
+      - App
+      - path: ../NOTICE
+        buildPhase: resources
+      - path: ../LICENSE.md
+        buildPhase: resources
+    dependencies:
+      - target: SevenTVSafariExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        INFOPLIST_FILE: App/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        COMBINE_HIDPI_IMAGES: YES
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/../Frameworks
+
+  SevenTVSafariExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EXTENSION_BUNDLE_ID)
+        INFOPLIST_FILE: Extension/Info.plist
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks
+        # The copy phase below reads a directory tree, which the script sandbox denies.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    postBuildScripts:
+      - name: Copy web extension
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/manifest.json
+        script: |
+          set -eu
+          source_dir="$SRCROOT/../.output/safari-mv3"
+          if [ ! -f "$source_dir/manifest.json" ]; then
+            echo "error: $source_dir has no manifest.json. Run 'pnpm build:xcode' first."
+            exit 1
+          fi
+          resources_dir="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+          mkdir -p "$resources_dir"
+          rsync -a --delete "$source_dir/" "$resources_dir/"
+          touch "$resources_dir/manifest.json"
+
+schemes:
+  SevenTVSafari:
+    build:
+      targets:
+        SevenTVSafari: all
+    run:
+      config: Debug
+    archive:
+      config: Release
