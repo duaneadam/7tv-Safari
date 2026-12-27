@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT_DIR"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-pnpm build:safari
+run_pkg_script() {
+  if pnpm --version >/dev/null 2>&1; then
+    pnpm "$@"
+  else
+    npm run "$@"
+  fi
+}
 
-OUT_DIR="$ROOT_DIR/safari-xcode"
-rm -rf "$OUT_DIR"
+if ! command -v xcodegen >/dev/null; then
+  echo "error: xcodegen is not installed. Run 'brew install xcodegen'." >&2
+  exit 1
+fi
 
-xcrun safari-web-extension-converter "$ROOT_DIR/.output/safari-mv3" \
-  --project-location "$OUT_DIR" \
-  --app-name "SevenTVSafari" \
-  --bundle-identifier "app.seventv.SevenTVSafari" \
-  --macos-only \
-  --no-open \
-  --no-prompt \
-  --force
+run_pkg_script build:safari
 
-echo "Generated Safari Xcode project at $OUT_DIR"
+if [[ ! -f macos/App/Assets.xcassets/AppIcon.appiconset/Contents.json ]]; then
+  run_pkg_script build:icon
+fi
+
+xcodegen generate --spec macos/project.yml
