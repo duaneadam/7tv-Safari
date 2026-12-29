@@ -52,7 +52,7 @@ If you have no permission and review objects, rebrand:
 2. Change the name in App Store Connect to match.
 3. Replace the files in `public/icon/`. They are the 7TV logo, and Safari shows them beside the extension's name.
 4. Replace the 7TV logo on the chat button in `src/content/dom/picker-button.ts`.
-5. Replace `macos/Icon/AppIcon.svg` and `macos/Icon/AppIcon-1024.png`, then run `pnpm build:icon`.
+5. Replace `macos/Icon/AppIcon-1024.png`, then run `pnpm build:icon`.
 6. If you also want the `.app` filename in Finder to change from `SevenTVSafari.app`, update the target and scheme name in `macos/project.yml`, `scripts/archive-macos.sh`, and `scripts/verify-macos-bundle.ts`.
 
 The description may still say which emote services the extension supports.
