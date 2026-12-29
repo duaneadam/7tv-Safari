@@ -7,7 +7,7 @@
     "dev:safari": "wxt -b safari --mv3",
     "build:safari": "wxt build -b safari --mv3 && node scripts/verify-manifest.mjs",
     "build:emoji": "tsx scripts/build-emoji.ts",
-    "build:icon": "swift -module-cache-path /tmp/swift-module-cache scripts/generate-app-icon.swift macos/App/Assets.xcassets/AppIcon.appiconset",
+    "build:icon": "swift -module-cache-path /tmp/swift-module-cache scripts/generate-app-icon.swift macos/Icon/AppIcon-1024.png macos/App/Assets.xcassets/AppIcon.appiconset",
     "build:xcode": "bash scripts/build-safari-xcode.sh",
     "build:macos": "bash scripts/archive-macos.sh --mode unsigned",
     "verify:macos": "tsx scripts/verify-macos-bundle.ts",

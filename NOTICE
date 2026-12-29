@@ -12,7 +12,7 @@ Modifications from upstream:
   tooltips.
 - Repackaged upstream emoji SVG sheets into category-based shards under public/emoji/
   for on-demand loading in Safari.
-- Added a native macOS companion app with an original app icon under macos/.
+- Added a native macOS companion app under macos/.
 
 Third-party attributions:
 

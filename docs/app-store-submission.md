@@ -52,9 +52,10 @@ If you have no permission and review objects, rebrand:
 2. Change the name in App Store Connect to match.
 3. Replace the files in `public/icon/`. They are the 7TV logo, and Safari shows them beside the extension's name.
 4. Replace the 7TV logo on the chat button in `src/content/dom/picker-button.ts`.
-5. If you also want the `.app` filename in Finder to change from `SevenTVSafari.app`, update the target and scheme name in `macos/project.yml`, `scripts/archive-macos.sh`, and `scripts/verify-macos-bundle.ts`.
+5. Replace `macos/Icon/AppIcon.svg` and `macos/Icon/AppIcon-1024.png`, then run `pnpm build:icon`.
+6. If you also want the `.app` filename in Finder to change from `SevenTVSafari.app`, update the target and scheme name in `macos/project.yml`, `scripts/archive-macos.sh`, and `scripts/verify-macos-bundle.ts`.
 
-The Mac app icon is original and needs no change. The description may still say which emote services the extension supports.
+The description may still say which emote services the extension supports.
 
 ## Upload a build
 
@@ -113,7 +114,7 @@ The extension runs only on twitch.tv. It downloads public emote lists from 7tv.i
 api.betterttv.net, and api.frankerfacez.com.
 
 This is an independent, unofficial port of an open source project. The app states this on
-its main screen, and "Licenses & Attribution" shows the required notices. The app icon is original.
+its main screen, and "Licenses & Attribution" shows the required notices.
 Source code: https://github.com/duaneadam/7tv-Safari
 ```
 
