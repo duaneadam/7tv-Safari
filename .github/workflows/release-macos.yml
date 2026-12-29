@@ -60,21 +60,68 @@ jobs:
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
         run: |
+          trim() { printf '%s' "$1" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+          team_id=$(trim "$APPLE_TEAM_ID")
+          key_id=$(trim "$ASC_KEY_ID")
+          issuer_id=$(trim "$ASC_ISSUER_ID")
           printf 'DEVELOPMENT_TEAM = %s\nCURRENT_PROJECT_VERSION = %s\n' \
-            "$APPLE_TEAM_ID" "$BUILD_NUMBER" > macos/Config/Local.xcconfig
-          key_path="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
-          printf '%s\n' "$ASC_KEY_P8" > "$key_path"
+            "$team_id" "$BUILD_NUMBER" > macos/Config/Local.xcconfig
+          key_path="$RUNNER_TEMP/AuthKey_${key_id}.p8"
+          printf '%s\n' "$ASC_KEY_P8" | tr -d '\r' > "$key_path"
           chmod 600 "$key_path"
-          echo "ASC_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+          if ! openssl pkey -in "$key_path" -noout >/dev/null 2>&1; then
+            echo "error: ASC_KEY_P8 is not a valid PEM private key. Paste the full AuthKey_*.p8 file contents." >&2
+            exit 1
+          fi
+          {
+            echo "APPLE_TEAM_ID=$team_id"
+            echo "ASC_KEY_ID=$key_id"
+            echo "ASC_ISSUER_ID=$issuer_id"
+            echo "ASC_KEY_PATH=$key_path"
+          } >> "$GITHUB_ENV"
+
+      - name: Preflight App Store Connect API access
+        run: |
+          node -e '
+            const crypto = require("node:crypto");
+            const fs = require("node:fs");
+            const b64 = (v) => Buffer.from(v).toString("base64url");
+            const now = Math.floor(Date.now() / 1000);
+            const header = b64(JSON.stringify({ alg: "ES256", kid: process.env.ASC_KEY_ID, typ: "JWT" }));
+            const payload = b64(JSON.stringify({ iss: process.env.ASC_ISSUER_ID, iat: now, exp: now + 300, aud: "appstoreconnect-v1" }));
+            const pem = fs.readFileSync(process.env.ASC_KEY_PATH, "utf8");
+            const sig = crypto.sign("sha256", Buffer.from(`${header}.${payload}`), { key: pem, dsaEncoding: "ieee-p1363" }).toString("base64url");
+            const token = `${header}.${payload}.${sig}`;
+            (async () => {
+              const res = await fetch("https://api.appstoreconnect.apple.com/v1/bundleIds?filter[identifier]=me.duaneadam.7tvSafari", {
+                headers: { Authorization: `Bearer ${token}` },
+              });
+              const body = await res.json();
+              if (!res.ok) {
+                console.error("App Store Connect API preflight failed:", res.status, JSON.stringify(body, null, 2));
+                process.exit(1);
+              }
+              const ids = (body.data || []).map((x) => ({
+                identifier: x.attributes.identifier,
+                teamMatches: x.attributes.seedId === process.env.APPLE_TEAM_ID,
+              }));
+              console.log("App Store Connect API preflight OK. Matching Bundle IDs:", JSON.stringify(ids));
+              if (ids.length === 0) {
+                console.error("error: no Bundle ID matching me.duaneadam.7tvSafari found on this team");
+                process.exit(1);
+              }
+              if (ids.some((x) => !x.teamMatches)) {
+                console.error("error: APPLE_TEAM_ID secret does not match the Bundle ID team prefix");
+                process.exit(1);
+              }
+            })().catch((err) => { console.error(err); process.exit(1); });
+          '
 
       - name: Archive, verify, and upload to App Store Connect
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: bash scripts/archive-macos.sh --mode appstore-upload
 
       - name: Clean up temporary credentials
