@@ -159,13 +159,29 @@ case $mode in
     cp macos/ExportOptions-AppStore.plist "$export_plist"
     plutil -replace destination -string upload "$export_plist"
     plutil -replace teamID -string "$team" "$export_plist"
+    export_log=$out/export.log
+    set +e
     xcodebuild -exportArchive -allowProvisioningUpdates \
       -archivePath "$archive" \
       -exportPath "$out/export" \
       -exportOptionsPlist "$export_plist" \
       -authenticationKeyPath "$ASC_KEY_PATH" \
       -authenticationKeyID "$ASC_KEY_ID" \
-      -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee "$export_log"
+    export_status=${PIPESTATUS[0]}
+    set -e
+    if [[ $export_status -ne 0 ]]; then
+      dist_logs=$(sed -n 's/.*Created bundle at path "\([^"]*\.xcdistributionlogs\)".*/\1/p' "$export_log" | tail -1)
+      if [[ -n $dist_logs && -d $dist_logs ]]; then
+        for log_name in IDEDistribution.critical.log IDEDistribution.standard.log; do
+          if [[ -f "$dist_logs/$log_name" ]]; then
+            echo "=== $log_name ===" >&2
+            tail -n 120 "$dist_logs/$log_name" >&2
+          fi
+        done
+      fi
+      exit "$export_status"
+    fi
     echo "Uploaded $name to App Store Connect."
     ;;
 
